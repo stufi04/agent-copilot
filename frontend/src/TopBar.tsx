@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ImportButton } from './ImportButton';
 import { UndoRedoButtons } from './UndoRedo';
-import { downloadJson, exportAgent } from './model/export';
+import { downloadJson, exportAgent, fileSlug } from './model/export';
 import { useEditor } from './model/store';
 import type { Issue } from './model/validate';
 
@@ -21,8 +21,7 @@ export function TopBar({ issues }: { issues: Issue[] }) {
   };
 
   const onExport = () => {
-    const slug = draft.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'agent';
-    downloadJson(`${slug}.json`, exportAgent(draft));
+    downloadJson(`${fileSlug(draft.name)}.json`, exportAgent(draft));
   };
 
   return (

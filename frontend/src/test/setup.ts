@@ -27,7 +27,7 @@ beforeEach(() => {
   localStorage.clear();
   useEditor.getState().reset();
   useEditor.setState({ past: [], future: [] });
-  useCall.setState({ status: 'idle', lines: [], activeNode: null, error: null, agentName: null });
+  useCall.setState({ status: 'idle', lines: [], activeNode: null, error: null, agentName: null, scenario: null, endReason: null, startedAt: null });
   setConnectionFactory(null);
   useCopilot.setState({ messages: [], status: 'idle', error: null, open: true, height: DEFAULT_HEIGHT });
   // No test talks to the real backend: a test that chats installs its own stream.

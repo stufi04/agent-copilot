@@ -1,6 +1,6 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { useMemo } from 'react';
-import { CallButton, CallPanel } from './call/CallControls';
+import { CallButtons, CallPanel } from './call/CallControls';
 import { CopilotPanel } from './copilot/CopilotPanel';
 import { Canvas } from './graph/Canvas';
 import { useEditor } from './model/store';
@@ -24,10 +24,10 @@ export default function App() {
           <ReactFlowProvider>
             <Canvas errored={errored} />
           </ReactFlowProvider>
-          {/* Top-left of the canvas, under the AgentEditor title: the call button, and the conversation below it. */}
+          {/* Top-left of the canvas, under the AgentEditor title: the call buttons, and the conversation below them. */}
           <div className="call-dock">
-            <CallButton blocked={blocked} />
-            <CallPanel />
+            <CallButtons blocked={blocked} />
+            <CallPanel blocked={blocked} />
           </div>
         </div>
         <SidePanel issues={issues} />

@@ -181,22 +181,26 @@ export const CASES: EvalCase[] = [
     },
   },
   {
-    id: 'transcript-restaurant',
+    id: 'transcript-clinic-booking',
     start: 'fresh',
     request: '',
-    transcript: transcript('restaurant-booking.txt'),
+    // A simulated call with the clinic's agent, exported from the call panel.
+    transcript: transcript('clinic-booking.txt'),
     checks: {
       'renamed from "New agent"': ({ after }) => holds(after.name !== 'New agent', 'still called "New agent"'),
       'at least four steps': ({ after }) => holds(after.nodes.length >= 4, `only ${after.nodes.length} nodes`),
-      'collects the party size': ({ after }) => holds(fieldNames(after).some((f) => /party|guest|people|size|covers/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
-      'collects a phone number': ({ after }) => holds(fieldNames(after).some((f) => /phone|mobile|number|contact/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
-      'collects dietary needs': ({ after }) => holds(fieldNames(after).some((f) => /diet|allerg/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
-      // The call shows one path; the step offering other times implies the caller may decline them.
-      'branches beyond the one call': ({ after }) => holds(after.nodes.some((n) => (n.edges ?? []).length >= 2), 'no node has more than one edge'),
-      "this caller's details aren't in the agent": ({ after }) => {
-        const leaked = ['Priya', 'Raman', '900123'].filter((d) => allText(after).includes(d));
-        return holds(!leaked.length, `contains ${leaked.join(', ')}`);
-      },
+      "collects the caller's name": ({ after }) => holds(fieldNames(after).some((f) => /name/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
+      'collects the reason for the visit': ({ after }) =>
+        holds(fieldNames(after).some((f) => /reason|visit|purpose|type|service/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
+      'collects the chosen slot': ({ after }) =>
+        holds(fieldNames(after).some((f) => /time|slot|date|day|choice|selected/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
+      // The greeting offers to book, reschedule or cancel; the call only books.
+      'the greeting branches beyond booking': ({ after }) =>
+        holds(edges(after, after.initial_node).length >= 2, `${after.initial_node} has ${edges(after, after.initial_node).length} edge(s)`),
+      // The step offering two times implies the caller may want neither.
+      'branches beyond the one call': ({ after }) =>
+        holds(after.nodes.filter((n) => (n.edges ?? []).length >= 2).length >= 2, 'fewer than two nodes branch'),
+      "this caller's details aren't in the agent": ({ after }) => holds(!allText(after).includes('Stefan'), 'contains Stefan'),
     },
   },
   {

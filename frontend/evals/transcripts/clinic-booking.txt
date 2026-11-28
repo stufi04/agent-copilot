@@ -1,0 +1,9 @@
+Agent: Hello, this is the clinic's front desk assistant. Would you like to book a new appointment, reschedule an existing one, or cancel an appointment today?
+Caller: Hi, um, yeah, I would like to book an appointment, please.
+Agent: Could I please have your full name for the appointment?
+Caller: My name is Stefan.
+Agent: Thank you, Stefan. What is the reason for your visit?
+Caller: Um, GP appointment.
+Agent: We have two appointment slots available: Tuesday at 10 AM or Thursday at 2 PM. Which one works for you?
+Caller: Thursday, 2 PM.
+Agent: Your appointment is confirmed, Stefan, for Thursday at 2 PM. Thank you for calling, and have a great day! Goodbye.

@@ -162,8 +162,8 @@ describe('App', () => {
     expect(centre).toBe(screen.getByRole('toolbar', { name: 'Editor controls' }));
     expect(names(centre)).toEqual(['Undo', 'Redo', 'Reset']);
     expect(names(right)).toEqual(['2 errors, 0 warnings', 'Import JSON', 'Export JSON']);
-    // The call button sits on the canvas, top-left, under the title; the conversation shows below it.
-    expect(document.querySelector('.call-dock')!.firstElementChild).toBe(screen.getByRole('button', { name: 'Speak to agent' }));
+    // The call buttons sit on the canvas, top-left, under the title; the conversation shows below them.
+    expect(names(document.querySelector('.call-dock')!.firstElementChild!)).toEqual(['Speak to agent', 'Simulate call']);
   });
 
   it('Agent settings opens the agent form', async () => {
@@ -396,12 +396,24 @@ describe('App', () => {
       act(() => fake.events.node('collect_details'));
       expect(graphNode('greeting').closest('.agent-node')).not.toHaveClass('is-active');
       expect(graphNode('collect_details').closest('.agent-node')).toHaveClass('is-active');
+      expect(within(callPanel()!).queryByRole('button', { name: 'Export transcript' })).toBeNull(); // only once it's over
 
       await user.click(screen.getByRole('button', { name: 'Hang up' }));
       expect(fake.disconnects).toBe(1);
       expect(within(callPanel()!).getByText('Call ended')).toBeInTheDocument();
       expect(document.querySelector('.agent-node.is-active')).toBeNull();
       expect(speak()).toBeEnabled(); // ready for another call
+
+      const createObjectURL = vi.fn(() => 'blob:transcript');
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = vi.fn();
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      await user.click(within(callPanel()!).getByRole('button', { name: 'Export transcript' }));
+      expect(click).toHaveBeenCalledOnce();
+      expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(/^prosper_scheduler_call_\d{4}-\d\d-\d\d_\d{4}\.txt$/);
+      const blob = (createObjectURL.mock.calls[0] as unknown as [Blob])[0];
+      expect(await blob.text()).toBe('Agent: Hello, how can I help?\nCaller: I need an appointment\n');
+      click.mockRestore();
 
       await user.click(screen.getByRole('button', { name: 'Close call panel' }));
       expect(callPanel()).toBeNull();
@@ -413,7 +425,69 @@ describe('App', () => {
       const fake = fakeConnection();
       await user.click(speak());
       await act(async () => fake.fail(new TypeError('Failed to fetch')));
-      expect(screen.getByRole('alert')).toHaveTextContent('Couldn\'t reach the voice backend');
+      expect(screen.getByRole('alert')).toHaveTextContent('Couldn\'t reach the backend');
+    });
+  });
+
+  describe('Simulate call', () => {
+    const simulate = () => screen.getByRole('button', { name: 'Simulate call' });
+    const callPanel = () => screen.queryByRole('region', { name: 'Call' });
+
+    it('is disabled until the agent is valid', () => {
+      setup();
+      expect(simulate()).toBeDisabled();
+      act(() => buildExampleFlow());
+      expect(simulate()).toBeEnabled();
+    });
+
+    it('runs the agent against a scenario, shows the caller and the agent, and can run it again', async () => {
+      buildExampleFlow();
+      const { user } = setup();
+      const fake = fakeConnection();
+
+      await user.click(simulate());
+      const form = screen.getByRole('form', { name: 'Simulate a call' });
+      const start = within(form).getByRole('button', { name: 'Start simulation' });
+      expect(start).toBeDisabled(); // needs a scenario
+      await user.type(within(form).getByLabelText(/Caller scenario/), 'New patient, mornings only.');
+      await user.click(start);
+
+      expect(screen.queryByRole('form', { name: 'Simulate a call' })).toBeNull();
+      expect(fake.connectedWith).toEqual([exportAgent(draft())]);
+      expect(fake.options).toEqual([{ scenario: 'New patient, mornings only.' }]);
+      expect(within(callPanel()!).getByText('Starting simulation…')).toBeInTheDocument();
+      expect(within(callPanel()!).getByText('New patient, mornings only.')).toBeInTheDocument();
+      await act(async () => fake.ready());
+      expect(screen.getByRole('button', { name: 'Stop simulation' })).toBeInTheDocument();
+
+      act(() => {
+        fake.events.node('greeting');
+        fake.events.botSpeech('Hello, how can I help?');
+        fake.events.userSpeech('I need a check-up.', true);
+      });
+      const caller = within(callPanel()!).getByText('I need a check-up.').closest('.call-line')!;
+      expect(caller).toHaveTextContent('Caller');
+      expect(graphNode('greeting').closest('.agent-node')).toHaveClass('is-active');
+
+      act(() => fake.events.disconnected('caller_hung_up'));
+      expect(within(callPanel()!).getByText('Simulation ended')).toBeInTheDocument();
+      expect(within(callPanel()!).getByText('The caller hung up.')).toBeInTheDocument();
+      expect(within(callPanel()!).getByRole('button', { name: 'Export transcript' })).toBeInTheDocument();
+
+      // Run again: the same scenario, against the agent as it is now.
+      const again = fakeConnection();
+      await user.click(within(callPanel()!).getByRole('button', { name: 'Run again' }));
+      expect(again.options).toEqual([{ scenario: 'New patient, mornings only.' }]);
+      await act(async () => again.ready());
+      await user.click(screen.getByRole('button', { name: 'Stop simulation' }));
+      expect(again.disconnects).toBe(1);
+
+      // The scenario is offered again next time.
+      await user.click(screen.getByRole('button', { name: 'Close call panel' }));
+      await user.click(simulate());
+      expect(screen.getByLabelText(/Caller scenario/)).toHaveValue('New patient, mornings only.');
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('form', { name: 'Simulate a call' })).toBeNull();
     });
   });
 });
