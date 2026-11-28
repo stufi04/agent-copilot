@@ -396,12 +396,24 @@ describe('App', () => {
       act(() => fake.events.node('collect_details'));
       expect(graphNode('greeting').closest('.agent-node')).not.toHaveClass('is-active');
       expect(graphNode('collect_details').closest('.agent-node')).toHaveClass('is-active');
+      expect(within(callPanel()!).queryByRole('button', { name: 'Export transcript' })).toBeNull(); // only once it's over
 
       await user.click(screen.getByRole('button', { name: 'Hang up' }));
       expect(fake.disconnects).toBe(1);
       expect(within(callPanel()!).getByText('Call ended')).toBeInTheDocument();
       expect(document.querySelector('.agent-node.is-active')).toBeNull();
       expect(speak()).toBeEnabled(); // ready for another call
+
+      const createObjectURL = vi.fn(() => 'blob:transcript');
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = vi.fn();
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      await user.click(within(callPanel()!).getByRole('button', { name: 'Export transcript' }));
+      expect(click).toHaveBeenCalledOnce();
+      expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(/^prosper_scheduler_call_\d{4}-\d\d-\d\d_\d{4}\.txt$/);
+      const blob = (createObjectURL.mock.calls[0] as unknown as [Blob])[0];
+      expect(await blob.text()).toBe('Agent: Hello, how can I help?\nCaller: I need an appointment\n');
+      click.mockRestore();
 
       await user.click(screen.getByRole('button', { name: 'Close call panel' }));
       expect(callPanel()).toBeNull();

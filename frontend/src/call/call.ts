@@ -34,6 +34,8 @@ interface CallState {
   error: string | null;
   /** The name of the agent being called, as it was when the call started. */
   agentName: string | null;
+  /** When the current call started (ms since the epoch); names its transcript file. */
+  startedAt: number | null;
 
   start(agent: { name: string }): Promise<void>;
   hangUp(): Promise<void>;
@@ -55,14 +57,14 @@ async function defaultFactory(): Promise<ConnectionFactory> {
   return pipecatConnection;
 }
 
-const idle = { status: 'idle' as const, lines: [], activeNode: null, error: null, agentName: null };
+const idle = { status: 'idle' as const, lines: [], activeNode: null, error: null, agentName: null, startedAt: null };
 
 export const useCall = create<CallState>()((set, get) => ({
   ...idle,
 
   start: async (agent) => {
     if (get().status === 'connecting' || get().status === 'connected') return;
-    set({ ...idle, status: 'connecting', agentName: agent.name });
+    set({ ...idle, status: 'connecting', agentName: agent.name, startedAt: Date.now() });
 
     const events: CallEvents = {
       userSpeech: (text, final) => set((s) => ({ lines: addUserSpeech(s.lines, text, final) })),

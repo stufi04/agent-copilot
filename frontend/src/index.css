@@ -244,6 +244,7 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent-soft
 .call-panel__body p { margin: 0; }
 .call-panel__error { color: var(--error); }
 .call-panel__foot { margin: 0; padding: 6px 12px; font-size: 11px; border-top: 1px solid var(--border); }
+.call-panel__actions { display: flex; justify-content: flex-end; }
 .call-line { display: flex; flex-direction: column; gap: 2px; max-width: 90%; padding: 6px 9px; border-radius: 8px; }
 .call-line--bot { align-self: flex-start; background: var(--bg); }
 .call-line--user { align-self: flex-end; background: var(--accent-soft); }

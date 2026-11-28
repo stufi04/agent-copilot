@@ -63,8 +63,17 @@ export function exportAgent(d: AgentDraft) {
   };
 }
 
+/** A name made safe for a file: "Prosper Scheduler" -> "prosper_scheduler". */
+export function fileSlug(name: string, fallback = 'agent'): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || fallback;
+}
+
 export function downloadJson(filename: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 2) + '\n'], { type: 'application/json' });
+  downloadText(filename, JSON.stringify(data, null, 2) + '\n', 'application/json');
+}
+
+export function downloadText(filename: string, text: string, type = 'text/plain') {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

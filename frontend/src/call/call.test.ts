@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fakeConnection } from '../test/fakeCall';
 import { useCall } from './call';
-import { addBotSpeech, addUserSpeech, type Line } from './transcript';
+import { parseTranscript } from '../copilot/transcript';
+import { addBotSpeech, addUserSpeech, formatTranscript, transcriptFileName, type Line } from './transcript';
 
 describe('transcript', () => {
   it('interim guesses replace each other; the final text replaces the guess', () => {
@@ -31,6 +32,24 @@ describe('transcript', () => {
   it('ignores empty text', () => {
     expect(addBotSpeech([], '  ')).toEqual([]);
     expect(addUserSpeech([], '', true)).toEqual([]);
+  });
+
+  it('exports as Agent/Caller lines, leaving out unfinished guesses', () => {
+    const lines: Line[] = [
+      { role: 'bot', text: 'Hello! How can I help?' },
+      { role: 'user', text: 'Book a visit please', interim: 'for' },
+      { role: 'bot', text: 'Sure.' },
+      { role: 'user', text: '', interim: 'tomorrow' },
+    ];
+    const text = formatTranscript(lines);
+    expect(text).toBe('Agent: Hello! How can I help?\nCaller: Book a visit please\nAgent: Sure.');
+    // The copilot reads the exported file back as it is.
+    expect(parseTranscript('call.txt', text + '\n')).toEqual({ ok: true, transcript: { name: 'call.txt', text } });
+  });
+
+  it('names the file after the agent and when the call started', () => {
+    expect(transcriptFileName('Prosper Scheduler', new Date(2026, 10, 28, 9, 5))).toBe('prosper_scheduler_call_2026-11-28_0905.txt');
+    expect(transcriptFileName(null, new Date(2026, 0, 2, 14, 30))).toBe('agent_call_2026-01-02_1430.txt');
   });
 });
 

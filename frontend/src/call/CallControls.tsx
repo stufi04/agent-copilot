@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { exportAgent } from '../model/export';
+import { downloadText, exportAgent } from '../model/export';
 import { useEditor } from '../model/store';
 import { useCall } from './call';
+import { formatTranscript, transcriptFileName } from './transcript';
 
 /** "Speak to agent" in the top bar; "Hang up" while a call is on. */
 export function CallButton({ blocked }: { blocked: boolean }) {
@@ -41,7 +42,7 @@ const STATUS_TEXT = {
 
 /** The live transcript, under the call button while a call is on (and after, until closed). */
 export function CallPanel() {
-  const { status, lines, activeNode, error, agentName, dismiss } = useCall();
+  const { status, lines, activeNode, error, agentName, startedAt, dismiss } = useCall();
   const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -50,6 +51,10 @@ export function CallPanel() {
 
   if (status === 'idle') return null;
   const live = status === 'connecting' || status === 'connected';
+  const text = formatTranscript(lines);
+
+  const onExport = () =>
+    downloadText(transcriptFileName(agentName, new Date(startedAt ?? Date.now())), text + '\n');
 
   return (
     <section className={`call-panel call-panel--${status}`} aria-label="Call">
@@ -84,6 +89,18 @@ export function CallPanel() {
         ))}
       </div>
       {live && <p className="call-panel__foot muted">Edits made now apply to the next call.</p>}
+      {!live && text && (
+        <footer className="call-panel__foot call-panel__actions">
+          <button
+            type="button"
+            className="btn btn--small"
+            title="Download the transcript as text (Agent: … / Caller: …), ready to attach in the copilot chat"
+            onClick={onExport}
+          >
+            Export transcript
+          </button>
+        </footer>
+      )}
     </section>
   );
 }
