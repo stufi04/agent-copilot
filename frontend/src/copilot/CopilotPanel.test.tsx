@@ -230,4 +230,58 @@ describe('CopilotPanel', () => {
     await user.upload(screen.getByTestId('transcript-input'), new File([' '], 'empty.txt'));
     expect(await screen.findByRole('alert')).toHaveTextContent('"empty.txt" is empty.');
   });
+
+  it('lists the calls the copilot simulated; View opens one in the call panel, ready to run again', async () => {
+    const user = userEvent.setup();
+    const sim = (name: string, over: object) => ({
+      name,
+      scenario: `${name}: you call.`,
+      expected: 'Books.',
+      lines: [
+        { role: 'bot' as const, text: 'Hello.' },
+        { role: 'user' as const, text: `I am ${name}.` },
+      ],
+      path: ['greeting'],
+      edges: [],
+      end: 'agent_ended' as const,
+      metExpectedEnd: null,
+      ...over,
+    });
+    useCopilot.setState({
+      messages: [
+        { role: 'user', content: 'Test it' },
+        { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'simulate_calls', arguments: '{}' }] },
+        {
+          role: 'tool',
+          toolCallId: 'c1',
+          content: '{}',
+          ok: true,
+          summary: 'Simulated 3 calls; 1 ended somewhere other than expected; 1 failed.',
+          simulations: [
+            sim('Books', { path: ['greeting', 'confirm'], expectedEnd: 'confirm', metExpectedEnd: true }),
+            sim('Declines', { path: ['greeting', 'confirm'], expectedEnd: 'arrange_callback', metExpectedEnd: false }),
+            sim('Breaks', { end: null, error: 'OpenAI is down' }),
+          ],
+        },
+        { role: 'assistant', content: 'One call went wrong.' },
+      ],
+    });
+    render(<App />);
+
+    const list = within(panel()).getByRole('list', { name: 'Simulated calls' });
+    expect(within(panel()).getByText(/Simulated 3 calls; 1 ended somewhere other than expected; 1 failed\./)).toBeInTheDocument();
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '✓Books — ended at confirmView',
+      '✗Declines — ended at confirm, expected arrange_callbackView',
+      '⚠Breaks — OpenAI is downView',
+    ]);
+
+    await user.click(within(within(list).getAllByRole('listitem')[1]).getByRole('button', { name: 'View' }));
+    const call = screen.getByRole('region', { name: 'Call' });
+    expect(within(call).getByText('Simulation ended')).toBeInTheDocument();
+    expect(within(call).getByText('Declines: you call.')).toBeInTheDocument();
+    expect(within(call).getByText('I am Declines.')).toBeInTheDocument();
+    expect(within(call).getByText('The agent ended the call.')).toBeInTheDocument();
+    expect(within(call).getByRole('button', { name: 'Run again' })).toBeInTheDocument();
+  });
 });

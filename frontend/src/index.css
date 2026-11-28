@@ -346,6 +346,13 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent-soft
 .copilot__composer textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 .copilot-edit { margin: 0; align-self: flex-start; font-size: 12px; color: var(--ok); padding-left: 4px; }
 .copilot-edit--failed { color: var(--warning); }
+.copilot-progress { margin: 0; align-self: flex-start; font-size: 12px; color: var(--muted); padding-left: 4px; }
+.copilot-sims { align-self: stretch; display: flex; flex-direction: column; gap: 4px; }
+.copilot-sims ul { margin: 0; padding: 0 0 0 4px; list-style: none; display: flex; flex-direction: column; gap: 3px; max-width: 720px; }
+.copilot-sim { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ok); }
+.copilot-sim--off { color: var(--warning); }
+.copilot-sim__text { flex: 1; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilot-sim .btn--small { padding: 1px 8px; font-size: 11px; color: var(--text); }
 .copilot__undo { align-self: flex-start; }
 .copilot-check { margin: 0; align-self: flex-start; font-size: 12px; color: var(--muted); font-style: italic; padding-left: 4px; }
 .copilot__problems {

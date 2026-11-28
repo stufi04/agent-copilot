@@ -57,6 +57,8 @@ interface CallState {
   hangUp(): Promise<void>;
   /** Close the call panel once a call is over. */
   dismiss(): void;
+  /** Show a simulated call that already ran (e.g. one the copilot ran) in the panel. */
+  show(call: { agentName: string; scenario: string; lines: Line[]; endReason: EndReason | null; error?: string }): void;
 }
 
 let factory: ConnectionFactory | null = null;
@@ -125,6 +127,20 @@ export const useCall = create<CallState>()((set, get) => ({
   dismiss: () => {
     if (get().status === 'connecting' || get().status === 'connected') return;
     set(idle);
+  },
+
+  show: (call) => {
+    if (get().status === 'connecting' || get().status === 'connected') return;
+    set({
+      ...idle,
+      status: call.error ? 'error' : 'ended',
+      agentName: call.agentName,
+      scenario: call.scenario,
+      lines: call.lines,
+      endReason: call.endReason,
+      error: call.error ?? null,
+      startedAt: Date.now(),
+    });
   },
 }));
 

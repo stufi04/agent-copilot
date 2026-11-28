@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import tools from '../../../backend/copilot/tools.json';
 import branching from '../../../backend/branching_flow.json';
+import { SIMULATE_TOOL } from '../copilot/simulations';
 import { applyTool, TOOL_NAMES } from './copilotOps';
 import { removeNodes } from './graph';
 import { describeAgent } from './describe';
@@ -37,7 +38,8 @@ function failure(d: AgentDraft, tool: string, args: unknown) {
 
 describe('copilot tools', () => {
   it('implements every tool the backend offers the model', () => {
-    expect(TOOL_NAMES.sort()).toEqual(tools.map((t) => t.function.name).sort());
+    // simulate_calls doesn't edit the graph: the copilot loop runs it (copilot/simulations.ts).
+    expect([...TOOL_NAMES, SIMULATE_TOOL].sort()).toEqual(tools.map((t) => t.function.name).sort());
   });
 
   it('adds a branch: a node, then an edge to it, leaving the agent valid', () => {

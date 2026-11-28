@@ -216,6 +216,19 @@ def test_on_transition_is_told_the_target_node():
     assert entered == ["done"]
 
 
+def test_on_edge_is_told_the_edge_its_target_and_what_it_collected():
+    builder = AgentBuilder.from_dict(minimal_agent())
+    taken = []
+
+    async def on_edge(function, target, args):
+        taken.append((function, target, args))
+
+    builder.on_edge = on_edge
+    run_edge(builder, {"name": "Ada"})
+    edge = minimal_agent()["nodes"][0]["edges"][0]
+    assert taken == [(edge["function"], "done", {"name": "Ada"})]
+
+
 def test_bot_runs_the_agent_sent_with_the_call_or_the_default_flow():
     from bot import builder_for
 

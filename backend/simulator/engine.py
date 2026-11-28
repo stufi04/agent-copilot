@@ -77,9 +77,13 @@ you've given up), say your last words, then write {hang_up} on its own at the en
 class Event:
     """One thing that happened in the call, in the order it happened."""
 
-    type: str  # "node" | "agent" | "caller" | "end"
+    type: str  # "node" | "edge" | "agent" | "caller" | "end"
     text: str = ""
+    # For "node": the node entered; for "edge": the node the edge leads to.
     node: str = ""
+    # For "edge": the edge's function name, and the fields it collected from the caller.
+    function: str = ""
+    args: Optional[dict] = None
     # For "end": "agent_ended" (an end node), "caller_hung_up", or "max_turns".
     reason: str = ""
 
@@ -168,11 +172,16 @@ async def simulate(
     worker = PipelineWorker(pipeline, params=PipelineParams(), idle_timeout_secs=None)
     flow_manager = FlowManager(llm=llm, context_aggregator=aggregators, worker=worker)
 
-    nodes: asyncio.Queue[str] = asyncio.Queue()
+    # Edges taken and nodes entered, in order, reported after the agent's turn.
+    moves: asyncio.Queue[Event] = asyncio.Queue()
+
+    async def took(function: str, target: str, args: dict) -> None:
+        await moves.put(Event("edge", node=target, function=function, args=args))
 
     async def entered(name: str) -> None:
-        await nodes.put(name)
+        await moves.put(Event("node", node=name))
 
+    builder.on_edge = took
     builder.on_transition = entered
 
     started = asyncio.Event()
@@ -185,10 +194,10 @@ async def simulate(
     await runner.add_workers(worker)
     running = asyncio.create_task(runner.run())
 
-    def drain_nodes() -> list[Event]:
+    def drain_moves() -> list[Event]:
         out = []
-        while not nodes.empty():
-            out.append(Event("node", node=nodes.get_nowait()))
+        while not moves.empty():
+            out.append(moves.get_nowait())
         return out
 
     caller_history: list[dict] = [
@@ -201,7 +210,7 @@ async def simulate(
 
         for _ in range(MAX_TURNS):
             said, ended = await listen.turn()
-            for e in drain_nodes():
+            for e in drain_moves():
                 yield e
             if said:
                 yield Event("agent", text=said)

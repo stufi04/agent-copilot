@@ -244,6 +244,7 @@ def test_the_tools_are_well_formed():
         "set_start_node",
         "update_agent",
         "replace_agent",
+        "simulate_calls",
     ]
     for tool in TOOLS:
         params = tool["function"]["parameters"]

@@ -206,5 +206,34 @@
         "required": ["agent"]
       }
     }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "simulate_calls",
+      "description": "Test the agent as it is now: run simulated calls in which an AI plays each caller you describe, talking to the real agent (in text). Returns each call's transcript, the path it took (edges and what they collected) and how it ended. Doesn't change the agent. Each call takes 10-40 seconds; they run a few at a time.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "calls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "description": "The calls to simulate, one per scenario.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {"type": "string", "description": "A short label for the scenario, e.g. 'Declines every slot'."},
+                "scenario": {"type": "string", "description": "The caller, in the second person: who they are, what they want, how they behave and what they say when asked, e.g. 'You are a new patient who wants a check-up next week, mornings only. Turn down the first time offered.'"},
+                "expected": {"type": "string", "description": "What a good agent does in this call, e.g. 'Offers other times, then books a morning slot.'"},
+                "expected_end": {"type": "string", "description": "Optional: the end node the call should finish at, checked automatically."}
+              },
+              "required": ["name", "scenario", "expected"]
+            }
+          }
+        },
+        "required": ["calls"]
+      }
+    }
   }
 ]

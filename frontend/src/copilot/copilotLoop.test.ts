@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildExampleFlow } from '../test/helpers';
 import { exportAgent } from '../model/export';
 import { useEditor } from '../model/store';
 import { toWire, type ChatRequest, type ToolCall } from './chatApi';
@@ -227,3 +228,69 @@ describe('checking the agent when the copilot is done', () => {
     expect(toWire([{ role: 'check', content: 'Fix it.', problems: ['x'] }])).toEqual([{ role: 'user', content: 'Fix it.' }]);
   });
 });
+
+describe('copilot simulating calls', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const simulate = (calls: object[]) => call('simulate_calls', { calls });
+  const ndjson = (events: object[]) => new Response(events.map((e) => JSON.stringify(e) + '\n').join(''));
+
+  it('runs the calls against the agent on screen and gives the model the results, without changing the agent', async () => {
+    buildExampleFlow();
+    const agent = exportAgent(editor().draft);
+    const before = editor().draft;
+    const bodies: unknown[] = [];
+    const progress: (string | null)[] = [];
+    const unsubscribe = useCopilot.subscribe((s) => {
+      if (progress.at(-1) !== s.progress) progress.push(s.progress);
+    });
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      return ndjson([
+        { type: 'node', node: 'greeting' },
+        { type: 'agent', text: 'Hello.' },
+        { type: 'caller', text: 'Bye.' },
+        { type: 'end', reason: 'caller_hung_up' },
+      ]);
+    });
+    const test = simulate([
+      { name: 'Hangs up', scenario: 'You hang up at once.', expected: 'Says goodbye.' },
+      { name: 'Also hangs up', scenario: 'You hang up too.', expected: 'Says goodbye.' },
+    ]);
+    const requests = scripted([{ text: 'Running two calls.', calls: [test] }, { text: 'Both callers hung up straight away.' }]);
+
+    await copilot().send('Test the agent');
+    unsubscribe();
+
+    expect(bodies).toEqual([
+      { agent, scenario: 'You hang up at once.' },
+      { agent, scenario: 'You hang up too.' },
+    ]);
+    expect(progress).toEqual([null, 'Simulating 2 calls… (0 of 2 done)', 'Simulating 2 calls… (1 of 2 done)', 'Simulating 2 calls… (2 of 2 done)', null]);
+    const result = copilot().messages.find((m) => m.role === 'tool')!;
+    expect(result).toMatchObject({ ok: true, summary: 'Simulated 2 calls.', simulations: [{ name: 'Hangs up' }, { name: 'Also hangs up' }] });
+    // The model gets the outcome and transcript of each call, but not the panel's copy.
+    expect(toWire(requests[1].messages).at(-1)).toEqual({ role: 'tool', tool_call_id: test.id, content: (result as { content: string }).content });
+    expect(JSON.parse((result as { content: string }).content).calls[0]).toMatchObject({
+      outcome: 'the caller hung up',
+      transcript: 'Agent: Hello.\nCaller: Bye.',
+    });
+    // Nothing changed, so there's nothing to undo.
+    expect(editor().draft).toBe(before);
+    expect(copilot()).toMatchObject({ status: 'idle', lastChange: null, progress: null });
+  });
+
+  it("won't run an agent with errors, and says which", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    scripted([{ calls: [simulate([{ name: 'x', scenario: 'You call.', expected: 'y' }])] }, { text: 'It needs fixing first.' }]);
+
+    await copilot().send('Test the agent');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(copilot().messages.find((m) => m.role === 'tool')).toMatchObject({
+      ok: false,
+      summary: expect.stringMatching(/^simulate_calls: The agent has errors, so it can't run until they're fixed: Error in node "Greeting"/),
+    });
+  });
+});
+
