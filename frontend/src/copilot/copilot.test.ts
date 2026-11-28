@@ -144,6 +144,8 @@ describe('copilot store', () => {
         { role: 'assistant', content: 'Will do' },
       ],
       open: true, // sending a message opens the panel
+      autoAccept: false,
+      proposal: null,
       height: 400,
     });
   });
@@ -186,7 +188,7 @@ describe('streamChat (the HTTP side)', () => {
     expect(deltas).toEqual(['Hel', 'lo']);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('http://localhost:7860/api/copilot/chat');
-    expect(JSON.parse(init!.body as string)).toEqual({ messages: [{ role: 'user', content: 'Hi' }], agent: { name: 'A' } });
+    expect(JSON.parse(init!.body as string)).toEqual({ messages: [{ role: 'user', content: 'Hi' }], agent: { name: 'A' }, review_changes: false });
   });
 
   it('turns an error event into an error, after the text that came before it', async () => {

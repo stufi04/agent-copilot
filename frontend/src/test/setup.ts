@@ -29,7 +29,19 @@ beforeEach(() => {
   useEditor.setState({ past: [], future: [] });
   useCall.setState({ status: 'idle', lines: [], activeNode: null, error: null, agentName: null, scenario: null, endReason: null, startedAt: null });
   setConnectionFactory(null);
-  useCopilot.setState({ messages: [], status: 'idle', error: null, open: true, height: DEFAULT_HEIGHT });
+  useCopilot.setState({
+    messages: [],
+    status: 'idle',
+    error: null,
+    open: true,
+    height: DEFAULT_HEIGHT,
+    lastChange: null,
+    leftProblems: [],
+    progress: null,
+    autoAccept: false, // the default: the user reviews the copilot's changes
+    proposal: null,
+    reviewError: null,
+  });
   // No test talks to the real backend: a test that chats installs its own stream.
   setChatStream(() => Promise.reject(new Error('No chat stream set up in this test.')));
 });

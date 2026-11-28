@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildExampleFlow } from '../test/helpers';
 import { exportAgent } from '../model/export';
 import { useEditor } from '../model/store';
 import { toWire, type ChatRequest, type ToolCall } from './chatApi';
-import { checkMessage, MAX_STEPS, setChatStream, useCopilot } from './copilot';
+import { ACCEPTED_NOTE, checkMessage, MAX_STEPS, REJECTED_NOTE, setChatStream, useCopilot } from './copilot';
 
 // The copilot editing the graph: the model's tool calls are applied to the editor,
 // the results go back to it, and everything one reply changed undoes in one step.
@@ -34,7 +34,13 @@ const editor = () => useEditor.getState();
 const copilot = () => useCopilot.getState();
 const nodeNames = () => Object.values(editor().draft.nodes).map((n) => n.name);
 
+// These run with auto-accept on: edits land on the graph as they're made. Reviewing them
+// first (the default) is tested under "reviewing the copilot's changes".
+const autoAccept = () => beforeEach(() => useCopilot.setState({ autoAccept: true }));
+
 describe('copilot editing the graph', () => {
+  autoAccept();
+
   it('applies the tool calls, reports back, and asks again until the model just replies', async () => {
     const requests = scripted([{ text: 'Adding a goodbye.', calls: [addBye] }, { calls: [linkBye] }, { text: 'Added a goodbye branch.' }]);
     await copilot().send('Add a goodbye');
@@ -183,6 +189,7 @@ describe('copilot editing the graph', () => {
 });
 
 describe('checking the agent when the copilot is done', () => {
+  autoAccept();
   const unconnected = 'Error in node "bye": Not connected to the start node.';
 
   it('asks the copilot once to fix errors its changes left, and it does', async () => {
@@ -291,6 +298,112 @@ describe('copilot simulating calls', () => {
       ok: false,
       summary: expect.stringMatching(/^simulate_calls: The agent has errors, so it can't run until they're fixed: Error in node "Greeting"/),
     });
+  });
+});
+
+describe("reviewing the copilot's changes (the default)", () => {
+  const rename = (to: string) => call('update_agent', { name: to });
+
+  it('proposes its edits instead of making them: the agent stays as it was, the model sees the proposal', async () => {
+    const before = editor().draft;
+    const requests = scripted([{ calls: [addBye] }, { calls: [linkBye] }, { text: 'Ready for review.' }]);
+    await copilot().send('Add a goodbye');
+
+    expect(editor().draft).toBe(before); // nothing applied yet
+    expect(editor().past).toHaveLength(0);
+    const { proposal } = copilot();
+    expect(proposal!.before).toBe(before);
+    expect(Object.values(proposal!.after.nodes).map((n) => n.name)).toEqual(['Greeting', 'bye']);
+    // Each step shows the model the proposal so far, and says the user reviews changes.
+    expect(requests[1].agent).toMatchObject({ nodes: [{ name: 'Greeting' }, { name: 'bye' }] });
+    expect(requests.every((r) => r.review === true)).toBe(true);
+    expect(copilot()).toMatchObject({ status: 'idle', lastChange: null });
+  });
+
+  it('accepting applies the whole proposal as one undo step, and tells the copilot', async () => {
+    const before = editor().draft;
+    const requests = scripted([{ calls: [addBye, linkBye] }, { text: 'Ready.' }, { text: 'Thanks.' }]);
+    await copilot().send('Add a goodbye');
+    const proposed = copilot().proposal!.after;
+
+    copilot().accept();
+    expect(editor().draft).toBe(proposed);
+    expect(copilot().proposal).toBeNull();
+    expect(copilot().messages.at(-1)).toEqual({
+      role: 'review',
+      accepted: true,
+      content: `${ACCEPTED_NOTE}\n- Added node "bye".\n- Added edge "done" from "Greeting" to "bye".`,
+    });
+    // "Undo these changes" (or one ⌘Z) takes it all back.
+    expect(copilot().lastChange).toBe(proposed);
+    editor().undo();
+    expect(editor().draft).toBe(before);
+
+    // The copilot hears about it with the next message.
+    await copilot().send('Next');
+    expect(toWire(requests[2].messages).at(-2)).toEqual({ role: 'user', content: copilot().messages.at(-3)!.content });
+  });
+
+  it('rejecting drops the proposal and tells the copilot', async () => {
+    const before = editor().draft;
+    scripted([{ calls: [rename('Proposed')] }, { text: 'Renamed.' }]);
+    await copilot().send('Rename it');
+    copilot().reject();
+
+    expect(editor().draft).toBe(before);
+    expect(copilot().proposal).toBeNull();
+    expect(copilot().messages.at(-1)).toEqual({ role: 'review', accepted: false, content: REJECTED_NOTE });
+  });
+
+  it('a later message refines the same proposal, still measured from the agent as it was', async () => {
+    const before = editor().draft;
+    const requests = scripted([{ calls: [addBye] }, { text: 'Added bye.' }, { calls: [linkBye] }, { text: 'Linked it.' }]);
+    await copilot().send('Add a goodbye node');
+    await copilot().send('Now link it');
+
+    expect(requests[2].agent).toMatchObject({ nodes: [{ name: 'Greeting' }, { name: 'bye' }] }); // builds on the proposal
+    expect(copilot().proposal!.before).toBe(before);
+    expect(Object.values(copilot().proposal!.after.edges)).toMatchObject([{ function: 'done' }]);
+    expect(editor().draft).toBe(before);
+  });
+
+  it("won't accept if the agent was changed meanwhile, and says why", async () => {
+    scripted([{ calls: [rename('Proposed')] }, { text: 'Renamed.' }]);
+    await copilot().send('Rename it');
+    editor().updateAgent({ name: 'Mine' });
+
+    copilot().accept();
+    expect(editor().draft.name).toBe('Mine');
+    expect(copilot().proposal).not.toBeNull();
+    expect(copilot().reviewError).toMatch(/changed while these changes were waiting/);
+  });
+
+  it('edits that cancel each other out leave nothing to review', async () => {
+    scripted([{ calls: [rename('Other'), rename('New agent')] }, { text: 'Changed my mind.' }]);
+    const name = editor().draft.name;
+    expect(name).toBe('New agent');
+    await copilot().send('Rename it, then back');
+    expect(copilot().proposal).toBeNull();
+  });
+
+  it('simulated calls run against the proposal', async () => {
+    buildExampleFlow();
+    const before = editor().draft;
+    const bodies: { agent: { name: string } }[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      return new Response(JSON.stringify({ type: 'end', reason: 'caller_hung_up' }) + '\n');
+    });
+    scripted([
+      { calls: [rename('Proposed name')] },
+      { calls: [call('simulate_calls', { calls: [{ name: 'x', scenario: 'You call.', expected: 'y' }] })] },
+      { text: 'Tested.' },
+    ]);
+    await copilot().send('Rename it and test it');
+    vi.unstubAllGlobals();
+
+    expect(bodies.map((b) => b.agent.name)).toEqual(['Proposed name']);
+    expect(editor().draft).toBe(before);
   });
 });
 

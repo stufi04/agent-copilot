@@ -8,7 +8,8 @@ import { readTranscript, TRANSCRIPT_ACCEPT, type Transcript } from './transcript
 
 /** The copilot chat, docked along the bottom of the editor. Collapses to its header bar. */
 export function CopilotPanel() {
-  const { messages, status, error, open, height, lastChange, leftProblems, progress, send, stop, clear, setOpen, setHeight } = useCopilot();
+  const { messages, status, error, open, height, lastChange, leftProblems, progress, autoAccept, proposal, send, stop, clear, setOpen, setHeight, setAutoAccept } =
+    useCopilot();
   // The copilot's last changes can be undone in one step while nothing has changed since.
   const canUndoChange = useEditor((s) => lastChange !== null && s.draft === lastChange);
   const undo = useEditor((s) => s.undo);
@@ -128,9 +129,20 @@ export function CopilotPanel() {
           <Chevron up={!open} />
         </button>
         {streaming && <span className="copilot__status muted">Writing…</span>}
+        <label
+          className="copilot__auto"
+          title={
+            autoAccept
+              ? "The copilot's changes apply to the agent as it makes them"
+              : "The copilot's changes are shown before and after, and apply only when you accept them"
+          }
+        >
+          <input type="checkbox" checked={autoAccept} onChange={(e) => setAutoAccept(e.target.checked)} />
+          Auto-accept changes
+        </label>
         <button
           type="button"
-          className="btn btn--ghost btn--small copilot__new"
+          className="btn btn--ghost btn--small"
           disabled={messages.length === 0 && !error}
           onClick={() => {
             clear();
@@ -165,6 +177,12 @@ export function CopilotPanel() {
             )}
             {messages.map((m, i) => {
               const last = i === messages.length - 1;
+              if (m.role === 'review')
+                return (
+                  <p key={i} className={`copilot-check ${m.accepted ? 'copilot-review--accepted' : 'copilot-review--rejected'}`}>
+                    {m.accepted ? '✓ You accepted these changes.' : '✗ You rejected these changes.'}
+                  </p>
+                );
               if (m.role === 'check')
                 return (
                   <p key={i} className="copilot-check">
@@ -193,6 +211,11 @@ export function CopilotPanel() {
                 </div>
               );
             })}
+            {proposal && !streaming && (
+              <p className="copilot-progress" role="status">
+                Changes ready for review: accept or reject them above, or ask for tweaks.
+              </p>
+            )}
             {progress && streaming && (
               <p className="copilot-progress" role="status">
                 {progress}

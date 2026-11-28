@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { applyTool } from '../model/copilotOps';
 import { exportAgent } from '../model/export';
 import { describeAgent, describeIssues } from '../model/describe';
+import { diffAgents, sameAgent } from '../model/diff';
 import { useEditor } from '../model/store';
 import type { AgentDraft } from '../model/types';
 import { validate } from '../model/validate';
@@ -22,10 +23,23 @@ import type { Transcript } from './transcript';
 // When it's done, the editor checks the agent: if the copilot's changes left errors
 // that weren't there before, it's asked once to fix them; any still left are shown.
 //
+// By default the user reviews the copilot's changes: its edits go to a proposed copy of
+// the agent (it keeps building on that over later messages), the editor shows before and
+// after side by side, and nothing changes until the user accepts. With auto-accept on,
+// edits apply to the agent straight away, as they're made.
+//
 // One tool doesn't edit: simulate_calls runs simulated calls against the agent on screen
 // (simulations.ts) and reports how they went, so the copilot can test the agent in bulk.
 
 export type CopilotStatus = 'idle' | 'streaming' | 'error';
+
+/** Changes the copilot proposed, waiting for the user to accept or reject them. */
+export interface Proposal {
+  /** The agent as it was when the copilot started proposing. */
+  before: AgentDraft;
+  /** The agent with the proposed changes. */
+  after: AgentDraft;
+}
 
 export const MIN_HEIGHT = 160;
 export const DEFAULT_HEIGHT = 280;
@@ -50,6 +64,11 @@ interface CopilotState {
   leftProblems: string[];
   /** What the copilot is doing that takes a while (simulating calls), while it does. */
   progress: string | null;
+  /** Apply the copilot's edits straight away (true), or propose them for review first (false). */
+  autoAccept: boolean;
+  proposal: Proposal | null;
+  /** Why the last accept didn't go through, if it didn't. */
+  reviewError: string | null;
 
   /** Send a message, optionally with a call transcript to build the agent from. */
   send(text: string, transcript?: Transcript): Promise<void>;
@@ -59,6 +78,11 @@ interface CopilotState {
   clear(): void;
   setOpen(open: boolean): void;
   setHeight(height: number): void;
+  setAutoAccept(on: boolean): void;
+  /** Apply the proposed changes to the agent, as one undo step. */
+  accept(): void;
+  /** Drop the proposed changes. */
+  reject(): void;
 }
 
 let stream: ChatStream = streamChat;
@@ -76,6 +100,18 @@ const withoutEmptyReply = (messages: ChatMessage[]) => {
 };
 
 const editor = () => useEditor.getState();
+/** The agent the copilot is working on: its proposal while there is one, otherwise the editor's. */
+const working = () => useCopilot.getState().proposal?.after ?? editor().draft;
+
+/** Put the copilot's edited agent in place: in the editor, or in the proposal under review. */
+function applyEdit(draft: AgentDraft, turnId: string) {
+  const { autoAccept, proposal } = useCopilot.getState();
+  if (autoAccept) editor().applyCopilotDraft(draft, turnId);
+  else useCopilot.setState({ proposal: { before: proposal?.before ?? editor().draft, after: draft }, reviewError: null });
+}
+
+export const ACCEPTED_NOTE = "[The user accepted your proposed changes: they're now in the agent.]";
+export const REJECTED_NOTE = '[The user rejected your proposed changes: the agent is as it was before them.]';
 
 /** The agent's validation errors (not warnings), as the model is shown them. */
 export const errorsIn = (d: AgentDraft) => describeIssues(d, validate(d).filter((i) => i.severity === 'error'));
@@ -108,7 +144,7 @@ async function runSimulateCall(call: ToolCall, signal: AbortSignal, progress: (t
   }
   const specs = parseSpecs(args);
   if (typeof specs === 'string') return failed(specs);
-  const draft = editor().draft;
+  const draft = working();
   const errors = errorsIn(draft);
   if (errors.length) return failed(`The agent has errors, so it can't run until they're fixed: ${errors.join('; ')}`);
 
@@ -128,12 +164,12 @@ function runToolCall(call: ToolCall, turnId: string): Extract<ChatMessage, { rol
   } catch {
     args = undefined;
   }
-  const before = editor().draft;
+  const before = working();
   const { draft, result } =
     args === undefined
       ? { draft: before, result: { ok: false as const, error: 'The arguments were not valid JSON.' } }
       : applyTool(before, call.name, args);
-  if (draft !== before) editor().applyCopilotDraft(draft, turnId);
+  if (draft !== before) applyEdit(draft, turnId);
 
   const summary = result.ok ? result.summary : `${call.name}: ${result.error}`;
   const content = JSON.stringify(
@@ -155,6 +191,9 @@ export const useCopilot = create<CopilotState>()(
       lastChange: null,
       leftProblems: [],
       progress: null,
+      autoAccept: false,
+      proposal: null,
+      reviewError: null,
 
       send: async (text, transcript) => {
         const content = text.trim() || (transcript ? DEFAULT_TRANSCRIPT_REQUEST : '');
@@ -166,8 +205,8 @@ export const useCopilot = create<CopilotState>()(
         const turnId = crypto.randomUUID();
         let changed = false;
         let checked = false; // the copilot gets one nudge per message to fix what it broke
-        const errorsBefore = new Set(errorsIn(editor().draft));
-        const newErrors = () => (changed ? errorsIn(editor().draft).filter((e) => !errorsBefore.has(e)) : []);
+        const errorsBefore = new Set(errorsIn(working()));
+        const newErrors = () => (changed ? errorsIn(working()).filter((e) => !errorsBefore.has(e)) : []);
 
         set((s) => ({
           messages: [...s.messages, transcript ? { role: 'user', content, transcript } : { role: 'user', content }],
@@ -194,8 +233,10 @@ export const useCopilot = create<CopilotState>()(
             ...update,
             progress: null,
             messages: withoutEmptyReply(s.messages),
-            lastChange: changed ? editor().draft : null,
+            lastChange: changed && s.autoAccept ? editor().draft : null,
             leftProblems: newErrors(),
+            // Edits that cancel each other out leave nothing to review.
+            proposal: s.proposal && sameAgent(s.proposal.before, s.proposal.after) ? null : s.proposal,
           }));
           controller = null;
         };
@@ -208,7 +249,8 @@ export const useCopilot = create<CopilotState>()(
             }
             const history = get().messages;
             set({ messages: [...history, { role: 'assistant', content: '' }] });
-            const calls = (await stream({ messages: history, agent: describeAgent(editor().draft) }, appendToReply, mine.signal)) ?? [];
+            const review = !get().autoAccept;
+            const calls = (await stream({ messages: history, agent: describeAgent(working()), review }, appendToReply, mine.signal)) ?? [];
             if (!current()) return;
             if (!calls.length) {
               const problems = newErrors();
@@ -265,6 +307,31 @@ export const useCopilot = create<CopilotState>()(
         set({ messages: [], status: 'idle', error: null, lastChange: null, leftProblems: [], progress: null });
       },
 
+      setAutoAccept: (autoAccept) => set({ autoAccept }),
+
+      accept: () => {
+        const { proposal, status } = get();
+        if (!proposal || status === 'streaming') return;
+        if (!sameAgent(editor().draft, proposal.before)) {
+          set({ reviewError: 'The agent was changed while these changes were waiting, so they no longer fit. Reject them and ask the copilot again.' });
+          return;
+        }
+        editor().applyCopilotDraft(proposal.after, crypto.randomUUID()); // one undo step
+        const summary = diffAgents(proposal.before, proposal.after).changes;
+        set((s) => ({
+          proposal: null,
+          reviewError: null,
+          lastChange: editor().draft,
+          leftProblems: [],
+          messages: [...s.messages, { role: 'review', accepted: true, content: `${ACCEPTED_NOTE}\n${summary.map((c) => `- ${c}`).join('\n')}` }],
+        }));
+      },
+
+      reject: () => {
+        if (!get().proposal || get().status === 'streaming') return;
+        set((s) => ({ proposal: null, reviewError: null, leftProblems: [], messages: [...s.messages, { role: 'review', accepted: false, content: REJECTED_NOTE }] }));
+      },
+
       setOpen: (open) => set({ open }),
       setHeight: (height) => set({ height: Math.max(MIN_HEIGHT, Math.round(height)) }),
     }),
@@ -273,7 +340,14 @@ export const useCopilot = create<CopilotState>()(
       version: 1,
       // A reply cut off by a reload is kept as it was; the status starts fresh. The undo
       // history doesn't survive a reload, so neither does lastChange.
-      partialize: (s) => ({ messages: withoutEmptyReply(s.messages), open: s.open, height: s.height }),
+      // A proposal waiting for review is kept, like the conversation that made it.
+      partialize: (s) => ({
+        messages: withoutEmptyReply(s.messages),
+        open: s.open,
+        height: s.height,
+        autoAccept: s.autoAccept,
+        proposal: s.proposal,
+      }),
     },
   ),
 );

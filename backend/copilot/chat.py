@@ -116,6 +116,24 @@ Avoid headings unless the answer is long, and use a table only to compare things
 """
 
 
+# Added when the user reviews the copilot's changes before they apply (the default).
+REVIEW_NOTE = """\
+The user reviews your changes before they take effect. Your edits build a proposal: the \
+agent you see (and that simulate_calls runs) is the proposal, while the user's agent stays \
+as it was. When you finish a reply that changed something, the editor shows the user the \
+agent before and after side by side, and they accept or reject it all. A later message \
+tells you which. If they rejected it, the agent you see is back to before your changes.
+- Each reply you make is reviewed as one change, so keep each reply's changes to one \
+coherent piece the user can judge at a glance.
+- For a big change (a new agent, or several branches), split it into parts: make the first \
+part, say in a line what it does and what the next parts will be, and stop. Carry on with \
+the next part when the user accepts it and asks you to continue. Building a new agent from \
+scratch or from a transcript is one part: do it in one reply.
+- Never say your changes are in the agent before the user has accepted them: say they're \
+ready for review.\
+"""
+
+
 class FunctionCall(BaseModel):
     name: str
     arguments: str
@@ -152,6 +170,8 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=400)
     # The agent on screen, as the editor describes it (frontend/src/model/describe.ts).
     agent: Optional[dict] = None
+    # Whether the user reviews the copilot's changes before they apply (REVIEW_NOTE).
+    review_changes: bool = False
 
 
 _client: AsyncOpenAI | None = None
@@ -188,6 +208,8 @@ async def chat(request: ChatRequest, client: AsyncOpenAI = Depends(get_client)) 
             raise HTTPException(422, "An assistant message needs text or tool calls.")
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    if request.review_changes:
+        messages.append({"role": "system", "content": REVIEW_NOTE})
     if request.agent is not None:
         messages.append(
             {"role": "system", "content": "The agent in the editor now:\n" + json.dumps(request.agent, indent=1)}

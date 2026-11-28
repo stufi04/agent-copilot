@@ -122,6 +122,7 @@ describe('CopilotPanel', () => {
   });
 
   it('lists the edits under the reply, and "Undo these changes" takes them all back', async () => {
+    useCopilot.setState({ autoAccept: true });
     const user = userEvent.setup();
     const before = useEditor.getState().draft;
     let step = 0;
@@ -154,6 +155,7 @@ describe('CopilotPanel', () => {
   });
 
   it('offers no undo once the agent has changed since', async () => {
+    useCopilot.setState({ autoAccept: true });
     setChatStream(async (_request, onDelta) => {
       if (useCopilot.getState().messages.length < 3)
         return [{ id: 'a', name: 'update_agent', arguments: '{"name": "Copilot named"}' }];
