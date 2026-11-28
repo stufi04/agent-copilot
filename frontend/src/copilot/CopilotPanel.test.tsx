@@ -188,4 +188,46 @@ describe('CopilotPanel', () => {
     // What you type is shown as you typed it.
     expect(screen.getByText('Use **stars** please')).toBeInTheDocument();
   });
+
+  it('attaches a transcript, sends it with the message, and shows it on the message', async () => {
+    const user = userEvent.setup();
+    const fake = fakeStream();
+    render(<App />);
+
+    const file = new File(['Agent: Thanks for calling.\nCaller: I need a refill.'], 'refill-call.txt', { type: 'text/plain' });
+    await user.upload(screen.getByTestId('transcript-input'), file);
+    const composer = within(panel());
+    expect(await composer.findByText('refill-call.txt')).toBeInTheDocument();
+    expect(composer.getByRole('button', { name: 'Send' })).toBeEnabled(); // no message needed
+
+    await user.click(composer.getByRole('button', { name: 'Send' }));
+    expect(fake.calls).toEqual([
+      [
+        {
+          role: 'user',
+          content: 'Build an agent from this call transcript.',
+          transcript: { name: 'refill-call.txt', text: 'Agent: Thanks for calling.\nCaller: I need a refill.' },
+        },
+      ],
+    ]);
+    // Shown on the sent message (with its size), and gone from the composer.
+    expect(composer.getByText('refill-call.txt').closest('.copilot-msg--user')).not.toBeNull();
+    expect(composer.getByText('· 2 lines')).toBeInTheDocument();
+    expect(composer.queryByRole('button', { name: 'Remove refill-call.txt' })).toBeNull();
+    fake.finish();
+  });
+
+  it("removes an attached transcript, and explains a file it can't use", async () => {
+    const user = userEvent.setup();
+    fakeStream();
+    render(<App />);
+
+    await user.upload(screen.getByTestId('transcript-input'), new File(['Agent: Hi'], 'call.txt'));
+    await user.click(await screen.findByRole('button', { name: 'Remove call.txt' }));
+    expect(screen.queryByText('call.txt')).toBeNull();
+    expect(within(panel()).getByRole('button', { name: 'Send' })).toBeDisabled();
+
+    await user.upload(screen.getByTestId('transcript-input'), new File([' '], 'empty.txt'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('"empty.txt" is empty.');
+  });
 });

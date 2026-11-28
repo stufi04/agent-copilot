@@ -317,6 +317,19 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent-soft
   flex: 1; resize: none; border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
   line-height: 1.4; max-height: 120px; background: var(--surface);
 }
+.copilot__attach { padding: 6px 8px; align-self: flex-end; }
+.copilot__attachment { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 0; border-top: 1px solid var(--border); }
+.copilot__attachment + .copilot__composer { border-top: none; }
+.copilot__file-error { font-size: 12px; color: var(--error); }
+.copilot-file {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 12px;
+  padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+}
+.copilot-msg .copilot-file { margin-top: 6px; display: flex; width: fit-content; }
+.copilot-file__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; font-weight: 500; }
+.copilot-file__remove { border: none; background: none; padding: 0 2px; font-size: 14px; line-height: 1; cursor: pointer; color: var(--muted); }
+.copilot-file__remove:hover { color: inherit; }
+.copilot.is-dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .copilot__composer textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 .copilot-edit { margin: 0; align-self: flex-start; font-size: 12px; color: var(--ok); padding-left: 4px; }
 .copilot-edit--failed { color: var(--warning); }

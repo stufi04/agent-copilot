@@ -125,6 +125,62 @@ describe('copilot tools', () => {
     expect(applyTool(clinic(), 'update_node', { name: 'greeting', task_message: 'Hi.' }).result).not.toHaveProperty('hint');
   });
 
+  it('replace_agent takes fields written the way add_edge takes them, or with JSON-schema slips', () => {
+    const agent = {
+      name: 'Tables',
+      persona: 'Warm.',
+      initial_node: 'ask_party',
+      nodes: [
+        {
+          name: 'ask_party',
+          task_messages: [{ role: 'developer', content: 'Ask how many people.' }],
+          edges: [
+            {
+              function: 'record_party',
+              description: 'The caller says how many.',
+              target: 'ask_phone',
+              fields: [{ name: 'party_size', type: 'integer', description: 'How many people.' }, { name: 'occasion', type: 'string', required: false }],
+            },
+          ],
+        },
+        {
+          name: 'ask_phone',
+          task_messages: [{ role: 'developer', content: 'Ask for a phone number.' }],
+          edges: [
+            { function: 'record_phone', description: 'They give it.', target: 'goodbye', properties: { phone: { type: 'string', required: true } } },
+            { function: 'no_phone', description: "They won't.", target: 'goodbye', properties: [] },
+          ],
+        },
+        { name: 'goodbye', task_messages: [{ role: 'developer', content: 'Say goodbye.' }], end: true },
+      ],
+    };
+    const { draft, result } = applyTool(clinic(), 'replace_agent', { agent });
+    expect(result).toEqual({ ok: true, summary: 'Replaced the agent with "Tables" (3 nodes).' });
+    const out = exportAgent(draft);
+    expect(node(out, 'ask_party')!.edges![0]).toMatchObject({
+      properties: { party_size: { type: 'integer', description: 'How many people.' }, occasion: { type: 'string' } },
+      required: ['party_size'],
+    });
+    expect(node(out, 'ask_phone')!.edges).toMatchObject([
+      { properties: { phone: { type: 'string' } }, required: ['phone'] },
+      { function: 'no_phone', properties: {} },
+    ]);
+  });
+
+  it('points out an agent built as a single script, with no step that branches', () => {
+    const step = (name: string, to?: string) => ({
+      name,
+      task_messages: [{ role: 'developer', content: `Do ${name}.` }],
+      ...(to ? { edges: [{ function: `to_${to}`, description: 'Next.', target: to }] } : { end: true }),
+    });
+    const linear = { name: 'Script', persona: 'Kind.', initial_node: 'a', nodes: [step('a', 'b'), step('b', 'c'), step('c')] };
+    expect(applyTool(clinic(), 'replace_agent', { agent: linear }).result).toMatchObject({ ok: true, hint: expect.stringMatching(/^Before you reply: no step has more than one edge/) });
+    expect(applyTool(clinic(), 'replace_agent', { agent: exportAgent(clinic()) }).result).not.toHaveProperty('hint');
+    const camel = { ...exportAgent(clinic()), initial_node: 'Greeting' } as Record<string, unknown> & { nodes: { name: string; edges?: { target: string }[] }[] };
+    camel.nodes = camel.nodes.map((n) => ({ ...n, name: n.name === 'greeting' ? 'Greeting' : n.name }));
+    expect(applyTool(clinic(), 'replace_agent', { agent: camel }).result).toMatchObject({ hint: 'Rename these nodes to snake_case (update_node): Greeting.' });
+  });
+
   it('deletes a node once nothing leads to it, with what only it led to', () => {
     // Skip the confirmation: cancelling goes straight to "cancelled", then confirm_cancellation can go.
     let d = ok(clinic(), 'update_edge', { from: 'find_appointment_to_cancel', function: 'record_appointment_to_cancel', to: 'appointment_cancelled' }).draft;
