@@ -27,6 +27,9 @@ class AgentBuilder:
         # Called with the target node's name whenever an edge is taken, so the caller
         # can follow the conversation (e.g. bot.py tells the editor which node is active).
         self.on_transition: Optional[Callable[[str], Awaitable[None]]] = None
+        # Called with the edge's function name, its target node and what it collected,
+        # each time an edge is taken (simulated calls report these back to the editor).
+        self.on_edge: Optional[Callable[[str, str, dict], Awaitable[None]]] = None
         self._nodes_by_name = {n.name: n for n in config.nodes}
         self._validate()
 
@@ -83,6 +86,8 @@ class AgentBuilder:
             # Persist what the caller gave us so later nodes can use it.
             flow_manager.state.update(args)
             logger.info(f"[{edge.function}] -> {edge.target} | collected: {args}")
+            if self.on_edge:
+                await self.on_edge(edge.function, edge.target, dict(args))
             if self.on_transition:
                 await self.on_transition(edge.target)
             next_node = self._make_node(self._nodes_by_name[edge.target])

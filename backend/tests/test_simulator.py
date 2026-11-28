@@ -37,6 +37,7 @@ def test_streams_the_call_as_ndjson():
         yield Event("node", node="greeting")
         yield Event("agent", text="Hi, book, reschedule or cancel?")
         yield Event("caller", text="Cancel, please.")
+        yield Event("edge", node="confirm_cancellation", function="cancel_appointment", args={"date": "Monday"})
         yield Event("node", node="confirm_cancellation")
         yield Event("end", reason="agent_ended")
 
@@ -48,6 +49,7 @@ def test_streams_the_call_as_ndjson():
         {"type": "node", "node": "greeting"},
         {"type": "agent", "text": "Hi, book, reschedule or cancel?"},
         {"type": "caller", "text": "Cancel, please."},
+        {"type": "edge", "function": "cancel_appointment", "target": "confirm_cancellation", "args": {"date": "Monday"}},
         {"type": "node", "node": "confirm_cancellation"},
         {"type": "end", "reason": "agent_ended"},
     ]
@@ -105,6 +107,8 @@ def test_a_real_simulated_call_follows_the_graph_to_an_end_node():
 
     events = asyncio.run(run())
     path = [e.node for e in events if e.type == "node"]
+    taken = [e.function for e in events if e.type == "edge"]
+    assert "cancel_appointment" in taken
     assert path[0] == AGENT["initial_node"]
     assert "confirm_cancellation" in path
     assert events[-1] == Event("end", reason="agent_ended")

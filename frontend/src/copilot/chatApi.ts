@@ -1,4 +1,5 @@
 import { BACKEND_URL } from '../backend';
+import type { SimulationResult } from './simulations';
 import { withTranscript, type Transcript } from './transcript';
 
 // Talks to the backend's copilot endpoint (backend/copilot/chat.py). The backend holds the
@@ -27,6 +28,8 @@ export type ChatMessage =
       /** For the panel: whether the edit worked, and what it did or why it didn't. */
       ok: boolean;
       summary: string;
+      /** For simulate_calls: the calls that ran, for the panel to list and open. */
+      simulations?: SimulationResult[];
     }
   /**
    * The editor's own check after the copilot finished: its changes left the agent with

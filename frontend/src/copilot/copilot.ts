@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { applyTool } from '../model/copilotOps';
+import { exportAgent } from '../model/export';
 import { describeAgent, describeIssues } from '../model/describe';
 import { useEditor } from '../model/store';
 import type { AgentDraft } from '../model/types';
 import { validate } from '../model/validate';
 import { streamChat, type ChatMessage, type ChatStream, type ToolCall } from './chatApi';
+import { describeResults, parseSpecs, runSimulations, SIMULATE_TOOL, summarize } from './simulations';
 import type { Transcript } from './transcript';
 
 // The copilot chat in the bottom panel. The conversation lives here (and in localStorage);
@@ -19,6 +21,9 @@ import type { Transcript } from './transcript';
 //
 // When it's done, the editor checks the agent: if the copilot's changes left errors
 // that weren't there before, it's asked once to fix them; any still left are shown.
+//
+// One tool doesn't edit: simulate_calls runs simulated calls against the agent on screen
+// (simulations.ts) and reports how they went, so the copilot can test the agent in bulk.
 
 export type CopilotStatus = 'idle' | 'streaming' | 'error';
 
@@ -43,6 +48,8 @@ interface CopilotState {
   lastChange: AgentDraft | null;
   /** Errors the copilot's last reply left in the agent (that weren't there before it). */
   leftProblems: string[];
+  /** What the copilot is doing that takes a while (simulating calls), while it does. */
+  progress: string | null;
 
   /** Send a message, optionally with a call transcript to build the agent from. */
   send(text: string, transcript?: Transcript): Promise<void>;
@@ -82,6 +89,37 @@ export function checkMessage(problems: string[]): string {
   ].join('\n');
 }
 
+type ToolMessage = Extract<ChatMessage, { role: 'tool' }>;
+
+/** Run simulate_calls against the agent on screen; the agent isn't changed. */
+async function runSimulateCall(call: ToolCall, signal: AbortSignal, progress: (text: string) => void): Promise<ToolMessage> {
+  const failed = (error: string): ToolMessage => ({
+    role: 'tool',
+    toolCallId: call.id,
+    content: JSON.stringify({ ok: false, error }),
+    ok: false,
+    summary: `${SIMULATE_TOOL}: ${error}`,
+  });
+  let args: unknown;
+  try {
+    args = JSON.parse(call.arguments || '{}');
+  } catch {
+    return failed('The arguments were not valid JSON.');
+  }
+  const specs = parseSpecs(args);
+  if (typeof specs === 'string') return failed(specs);
+  const draft = editor().draft;
+  const errors = errorsIn(draft);
+  if (errors.length) return failed(`The agent has errors, so it can't run until they're fixed: ${errors.join('; ')}`);
+
+  const total = specs.length;
+  progress(`Simulating ${total} call${total === 1 ? '' : 's'}… (0 of ${total} done)`);
+  const results = await runSimulations(exportAgent(draft), specs, signal, (done) =>
+    progress(`Simulating ${total} call${total === 1 ? '' : 's'}… (${done} of ${total} done)`),
+  );
+  return { role: 'tool', toolCallId: call.id, content: describeResults(results), ok: true, summary: summarize(results), simulations: results };
+}
+
 /** Apply one tool call to the editor, returning the message that tells the model how it went. */
 function runToolCall(call: ToolCall, turnId: string): Extract<ChatMessage, { role: 'tool' }> {
   let args: unknown;
@@ -116,6 +154,7 @@ export const useCopilot = create<CopilotState>()(
       height: DEFAULT_HEIGHT,
       lastChange: null,
       leftProblems: [],
+      progress: null,
 
       send: async (text, transcript) => {
         const content = text.trim() || (transcript ? DEFAULT_TRANSCRIPT_REQUEST : '');
@@ -153,6 +192,7 @@ export const useCopilot = create<CopilotState>()(
           if (!current()) return;
           set((s) => ({
             ...update,
+            progress: null,
             messages: withoutEmptyReply(s.messages),
             lastChange: changed ? editor().draft : null,
             leftProblems: newErrors(),
@@ -191,11 +231,19 @@ export const useCopilot = create<CopilotState>()(
               messages[messages.length - 1] = { ...last, toolCalls: calls };
               return { messages };
             });
-            const results = calls.map((call) => {
-              const message = runToolCall(call, turnId);
-              if (message.ok) changed = true;
-              return message;
-            });
+            const results: ToolMessage[] = [];
+            for (const call of calls) {
+              if (call.name === SIMULATE_TOOL) {
+                const progress = (text: string) => current() && set({ progress: text });
+                results.push(await runSimulateCall(call, mine.signal, progress));
+                if (!current()) return;
+                set({ progress: null });
+              } else {
+                const message = runToolCall(call, turnId);
+                if (message.ok) changed = true;
+                results.push(message);
+              }
+            }
             set((s) => ({ messages: [...s.messages, ...results] }));
             if (mine.signal.aborted) {
               finish({ status: 'idle' });
@@ -214,7 +262,7 @@ export const useCopilot = create<CopilotState>()(
         const c = controller;
         controller = null;
         c?.abort();
-        set({ messages: [], status: 'idle', error: null, lastChange: null, leftProblems: [] });
+        set({ messages: [], status: 'idle', error: null, lastChange: null, leftProblems: [], progress: null });
       },
 
       setOpen: (open) => set({ open }),

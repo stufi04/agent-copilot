@@ -3,6 +3,7 @@
 #
 #   editor  --POST {agent, scenario}-->  simulate()  (engine.py)
 #           <--  NDJSON lines: {"type": "node", "node": ...}
+#                              {"type": "edge", "function": ..., "target": ..., "args": {...}}
 #                              {"type": "agent", "text": ...} | {"type": "caller", "text": ...}
 #                              {"type": "end", "reason": "agent_ended" | "caller_hung_up" | "max_turns"}
 #                              {"type": "error", "message": ...}
@@ -51,6 +52,8 @@ def _line(event: dict) -> str:
 def _wire(e: Event) -> dict:
     if e.type == "node":
         return {"type": "node", "node": e.node}
+    if e.type == "edge":
+        return {"type": "edge", "function": e.function, "target": e.node, "args": e.args or {}}
     if e.type == "end":
         return {"type": "end", "reason": e.reason}
     return {"type": e.type, "text": e.text}

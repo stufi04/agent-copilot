@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCall } from '../call/call';
 import { useEditor } from '../model/store';
 import { errorsIn, MIN_HEIGHT, useCopilot } from './copilot';
 import { Markdown } from './Markdown';
+import { outcome, type SimulationResult } from './simulations';
 import { readTranscript, TRANSCRIPT_ACCEPT, type Transcript } from './transcript';
 
 /** The copilot chat, docked along the bottom of the editor. Collapses to its header bar. */
 export function CopilotPanel() {
-  const { messages, status, error, open, height, lastChange, leftProblems, send, stop, clear, setOpen, setHeight } = useCopilot();
+  const { messages, status, error, open, height, lastChange, leftProblems, progress, send, stop, clear, setOpen, setHeight } = useCopilot();
   // The copilot's last changes can be undone in one step while nothing has changed since.
   const canUndoChange = useEditor((s) => lastChange !== null && s.draft === lastChange);
   const undo = useEditor((s) => s.undo);
@@ -30,7 +32,7 @@ export function CopilotPanel() {
   // Follow the reply as it streams in, unless the user has scrolled up to read.
   useLayoutEffect(() => {
     if (list.current && stickToBottom.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [messages, error, open]);
+  }, [messages, error, open, progress]);
 
   // Grow the message box with its text, up to a few lines.
   useEffect(() => {
@@ -170,6 +172,8 @@ export function CopilotPanel() {
                     {m.problems.length === 1 ? 'it' : 'them'}.
                   </p>
                 );
+              if (m.role === 'tool' && m.simulations)
+                return <SimulationList key={i} summary={m.summary} results={m.simulations} />;
               if (m.role === 'tool')
                 return (
                   <p key={i} className={`copilot-edit ${m.ok ? '' : 'copilot-edit--failed'}`}>
@@ -189,6 +193,11 @@ export function CopilotPanel() {
                 </div>
               );
             })}
+            {progress && streaming && (
+              <p className="copilot-progress" role="status">
+                {progress}
+              </p>
+            )}
             {problems.length > 0 && !streaming && (
               <div className="copilot__problems" role="status">
                 <strong>⚠ The copilot's changes left {plural(problems.length, 'problem')}:</strong>
@@ -321,3 +330,39 @@ function Chevron({ up }: { up: boolean }) {
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** The calls simulate_calls ran: each with how it went, and a button to read it in the call panel. */
+function SimulationList({ summary, results }: { summary: string; results: SimulationResult[] }) {
+  const live = useCall((s) => s.status === 'connecting' || s.status === 'connected');
+  const agentName = useEditor((s) => s.draft.name);
+  const mark = (r: SimulationResult) => (r.error ? '⚠' : r.metExpectedEnd === false ? '✗' : r.metExpectedEnd ? '✓' : '•');
+
+  return (
+    <div className="copilot-sims">
+      <p className="copilot-edit">
+        <span aria-hidden="true">✓</span> {summary}
+      </p>
+      <ul aria-label="Simulated calls">
+        {results.map((r, i) => (
+          <li key={i} className={`copilot-sim ${r.error || r.metExpectedEnd === false ? 'copilot-sim--off' : ''}`}>
+            <span aria-hidden="true">{mark(r)}</span>
+            <span className="copilot-sim__text" title={r.scenario}>
+              <strong>{r.name}</strong> <span className="muted">— {outcome(r)}</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn--small"
+              disabled={live}
+              title={live ? 'A call is on' : 'Read this call in the call panel, and run it again from there'}
+              onClick={() =>
+                useCall.getState().show({ agentName, scenario: r.scenario, lines: r.lines, endReason: r.end, error: r.error })
+              }
+            >
+              View
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
