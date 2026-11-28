@@ -25,7 +25,7 @@ test('Speak to agent sits under the title; when the backend is down, the panel b
 
   await speak.click();
   const panel = page.getByRole('region', { name: 'Call' });
-  await expect(panel.getByRole('alert')).toContainText("Couldn't reach the voice backend", { timeout: 20_000 });
+  await expect(panel.getByRole('alert')).toContainText("Couldn't reach the backend", { timeout: 20_000 });
   expect((await panel.boundingBox())!.y).toBeGreaterThan(btn.y + btn.height); // the conversation shows under the button
 
   await panel.getByRole('button', { name: 'Close call panel' }).click();

@@ -16,7 +16,9 @@
 # While a call runs, the bot sends the editor {"type": "node", "node": <name>}
 # (an RTVI server message) each time the conversation enters a node.
 #
-# The same server also hosts the editor's copilot chat (copilot/, POST /api/copilot/chat).
+# The same server also hosts the editor's copilot chat (copilot/, POST /api/copilot/chat)
+# and its simulated calls (simulator/, POST /api/simulate): the agent talking to an LLM
+# playing the caller, in text, so a conversation can be re-run without speaking it.
 #
 
 import os
@@ -152,7 +154,10 @@ if __name__ == "__main__":
     from pipecat.runner.run import app, main
 
     import copilot
+    import simulator
 
-    # The editor's copilot chat (POST /api/copilot/chat), served alongside the calls.
+    # The editor's copilot chat (POST /api/copilot/chat) and simulated calls
+    # (POST /api/simulate), served alongside the voice calls.
     app.include_router(copilot.router)
+    app.include_router(simulator.router)
     main()

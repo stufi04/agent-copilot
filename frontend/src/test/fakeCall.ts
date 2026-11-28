@@ -1,4 +1,4 @@
-import { setConnectionFactory, type CallEvents } from '../call/call';
+import { setConnectionFactory, type CallEvents, type CallOptions } from '../call/call';
 
 /**
  * Replaces the Pipecat connection with a controllable fake for the next call.
@@ -8,12 +8,15 @@ export function fakeConnection() {
   const fake = {
     events: null as unknown as CallEvents,
     connectedWith: [] as unknown[],
+    /** The options each call was started with ({scenario} for a simulated one). */
+    options: [] as CallOptions[],
     disconnects: 0,
     ready: () => {},
     fail: (_e: unknown) => {},
   };
-  setConnectionFactory((events) => {
+  setConnectionFactory((events, options) => {
     fake.events = events;
+    fake.options.push(options);
     return {
       connect: (agent) =>
         new Promise<void>((resolve, reject) => {

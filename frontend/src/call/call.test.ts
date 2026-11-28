@@ -100,6 +100,37 @@ describe('useCall', () => {
     expect(useCall.getState()).toMatchObject({ status: 'error', error: expect.stringContaining('make run') });
   });
 
+  it('a scenario makes it a simulated call, which says how it ended', async () => {
+    const fake = fakeConnection();
+    const call = useCall.getState().start(agent, { scenario: '  Wants to cancel.  ' });
+    expect(fake.options).toEqual([{ scenario: 'Wants to cancel.' }]);
+    expect(useCall.getState()).toMatchObject({ status: 'connecting', scenario: 'Wants to cancel.' });
+    fake.ready();
+    await call;
+    fake.events.userSpeech('Cancel it.', true);
+    fake.events.disconnected('caller_hung_up');
+    expect(useCall.getState()).toMatchObject({ status: 'ended', endReason: 'caller_hung_up' });
+
+    // A voice call afterwards is a voice call again.
+    const voice = fakeConnection();
+    const next = useCall.getState().start(agent);
+    expect(voice.options).toEqual([{}]);
+    expect(useCall.getState()).toMatchObject({ scenario: null, endReason: null, lines: [] });
+    voice.ready();
+    await next;
+  });
+
+  it('a call that breaks off keeps its transcript and shows why', async () => {
+    const fake = fakeConnection();
+    const call = useCall.getState().start(agent, { scenario: 'Anything.' });
+    fake.ready();
+    await call;
+    fake.events.botSpeech('Hello.');
+    fake.events.failed('OpenAI is down');
+    expect(useCall.getState()).toMatchObject({ status: 'error', error: 'OpenAI is down', activeNode: null });
+    expect(useCall.getState().lines).toHaveLength(1);
+  });
+
   it('dismiss closes the panel only once the call is over', async () => {
     const fake = fakeConnection();
     const call = useCall.getState().start(agent);
