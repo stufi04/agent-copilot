@@ -6,6 +6,7 @@ import { useEditor } from '../model/store';
 import type { AgentDraft } from '../model/types';
 import { validate } from '../model/validate';
 import { streamChat, type ChatMessage, type ChatStream, type ToolCall } from './chatApi';
+import type { Transcript } from './transcript';
 
 // The copilot chat in the bottom panel. The conversation lives here (and in localStorage);
 // the backend is stateless and gets the whole conversation, plus the agent on screen,
@@ -25,6 +26,8 @@ export const MIN_HEIGHT = 160;
 export const DEFAULT_HEIGHT = 280;
 /** Most model calls one message may take, so a confused model can't loop forever. */
 export const MAX_STEPS = 10;
+/** What a transcript sent without a message asks for. */
+export const DEFAULT_TRANSCRIPT_REQUEST = 'Build an agent from this call transcript.';
 
 interface CopilotState {
   messages: ChatMessage[];
@@ -41,7 +44,8 @@ interface CopilotState {
   /** Errors the copilot's last reply left in the agent (that weren't there before it). */
   leftProblems: string[];
 
-  send(text: string): Promise<void>;
+  /** Send a message, optionally with a call transcript to build the agent from. */
+  send(text: string, transcript?: Transcript): Promise<void>;
   /** Stop the reply being written; what has arrived (and any edits made) stays. */
   stop(): void;
   /** Start a new conversation. */
@@ -113,8 +117,8 @@ export const useCopilot = create<CopilotState>()(
       lastChange: null,
       leftProblems: [],
 
-      send: async (text) => {
-        const content = text.trim();
+      send: async (text, transcript) => {
+        const content = text.trim() || (transcript ? DEFAULT_TRANSCRIPT_REQUEST : '');
         if (!content || get().status === 'streaming') return;
 
         const mine = new AbortController();
@@ -127,7 +131,7 @@ export const useCopilot = create<CopilotState>()(
         const newErrors = () => (changed ? errorsIn(editor().draft).filter((e) => !errorsBefore.has(e)) : []);
 
         set((s) => ({
-          messages: [...s.messages, { role: 'user', content }],
+          messages: [...s.messages, transcript ? { role: 'user', content, transcript } : { role: 'user', content }],
           status: 'streaming',
           error: null,
           open: true,

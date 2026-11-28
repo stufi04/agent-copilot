@@ -115,6 +115,7 @@ def test_copilot_model_can_be_changed_with_an_env_var(make_client, monkeypatch):
         {"messages": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]},
         {"messages": [{"role": "assistant", "content": ""}, {"role": "user", "content": "Hi"}]},
         {"messages": [{"role": "tool", "content": "{}"}]},
+        {"messages": [{"role": "user", "content": "x" * 100_001}]},
     ],
     ids=[
         "no messages",
@@ -123,6 +124,7 @@ def test_copilot_model_can_be_changed_with_an_env_var(make_client, monkeypatch):
         "ends with the assistant",
         "assistant with neither text nor tool calls",
         "tool result without its call id",
+        "message too long",
     ],
 )
 def test_rejects_bad_conversations_without_calling_openai(make_client, body):
@@ -130,6 +132,14 @@ def test_rejects_bad_conversations_without_calling_openai(make_client, body):
     r = make_client(fake).post("/api/copilot/chat", json=body)
     assert r.status_code == 422
     assert fake.requests == []
+
+
+def test_a_message_with_a_call_transcript_attached_fits(make_client):
+    fake = FakeOpenAI(FakeStream([chunk("ok")]))
+    content = "Build an agent from this call transcript.\n\n<transcript>\n" + "Caller: hi\n" * 7_000 + "</transcript>"
+    r = make_client(fake).post("/api/copilot/chat", json={"messages": [{"role": "user", "content": content}]})
+    assert r.status_code == 200
+    assert fake.requests[0]["messages"][-1] == {"role": "user", "content": content}
 
 
 def test_an_openai_error_is_reported_in_the_stream(make_client):

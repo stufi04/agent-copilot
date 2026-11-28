@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import branching from '../../backend/branching_flow.json';
+import type { Transcript } from '../src/copilot/transcript';
 import type { describeAgent } from '../src/model/describe';
 
 // Realistic requests to the copilot, each with checks that must hold afterwards.
@@ -23,8 +26,16 @@ export interface EvalCase {
   /** The agent the editor shows when the request is made. */
   start: 'clinic' | 'fresh';
   request: string;
+  /** A call transcript attached to the request, from evals/transcripts/. */
+  transcript?: Transcript;
   checks: Record<string, Check>;
 }
+
+/** The eval runs from frontend/ (see run.sh). */
+const transcript = (file: string): Transcript => ({
+  name: file,
+  text: readFileSync(resolve(process.cwd(), 'evals/transcripts', file), 'utf8').trim(),
+});
 
 export const CLINIC = branching;
 
@@ -37,6 +48,8 @@ const without = (a: Agent, ...names: string[]) => a.nodes.filter((n) => !names.i
 const errors = (a: Agent) => a.issues.filter((i) => i.startsWith('Error'));
 
 const holds = (ok: boolean, why: string): true | string => (ok ? true : why);
+const fieldNames = (a: Agent) => a.nodes.flatMap((n) => (n.edges ?? []).flatMap((e) => Object.keys(e.properties)));
+const allText = (a: Agent) => [a.name, a.persona, ...a.nodes.map(task)].join(' ');
 
 /** Nodes reachable from `from` (inclusive). */
 function reachable(a: Agent, from: string): Set<string> {
@@ -165,6 +178,25 @@ export const CASES: EvalCase[] = [
       'at least four steps': ({ after }) => holds(after.nodes.length >= 4, `only ${after.nodes.length} nodes`),
       'a pharmacist branch': ({ after }) =>
         holds(after.nodes.some((n) => /pharmacist/i.test(n.name) || (n.edges ?? []).some((e) => /pharmacist/i.test(e.function))), 'no pharmacist branch'),
+    },
+  },
+  {
+    id: 'transcript-restaurant',
+    start: 'fresh',
+    request: '',
+    transcript: transcript('restaurant-booking.txt'),
+    checks: {
+      'renamed from "New agent"': ({ after }) => holds(after.name !== 'New agent', 'still called "New agent"'),
+      'at least four steps': ({ after }) => holds(after.nodes.length >= 4, `only ${after.nodes.length} nodes`),
+      'collects the party size': ({ after }) => holds(fieldNames(after).some((f) => /party|guest|people|size|covers/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
+      'collects a phone number': ({ after }) => holds(fieldNames(after).some((f) => /phone|mobile|number|contact/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
+      'collects dietary needs': ({ after }) => holds(fieldNames(after).some((f) => /diet|allerg/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
+      // The call shows one path; the step offering other times implies the caller may decline them.
+      'branches beyond the one call': ({ after }) => holds(after.nodes.some((n) => (n.edges ?? []).length >= 2), 'no node has more than one edge'),
+      "this caller's details aren't in the agent": ({ after }) => {
+        const leaked = ['Priya', 'Raman', '900123'].filter((d) => allText(after).includes(d));
+        return holds(!leaked.length, `contains ${leaked.join(', ')}`);
+      },
     },
   },
   {

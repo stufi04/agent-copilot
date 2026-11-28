@@ -2,7 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { BACKEND_URL } from '../src/backend';
-import { setChatStream, useCopilot } from '../src/copilot/copilot';
+import { DEFAULT_TRANSCRIPT_REQUEST, setChatStream, useCopilot } from '../src/copilot/copilot';
+import { withTranscript } from '../src/copilot/transcript';
 import { describeAgent } from '../src/model/describe';
 import { importAgentData } from '../src/model/import';
 import { useEditor } from '../src/model/store';
@@ -54,7 +55,7 @@ describe('copilot eval', () => {
       startFrom(c.start);
       const before = describeAgent(useEditor.getState().draft);
       const started = Date.now();
-      await useCopilot.getState().send(c.request);
+      await useCopilot.getState().send(c.request, c.transcript);
       const { messages, error } = useCopilot.getState();
       const after = describeAgent(useEditor.getState().draft);
       const last = messages.at(-1);
@@ -66,11 +67,13 @@ describe('copilot eval', () => {
 
       const checks: CaseResult['checks'] = {};
       for (const [name, check] of Object.entries({ ...COMMON_CHECKS, ...c.checks })) checks[name] = check(outcome);
-      const verdict = error ? null : await judge({ request: c.request, before, after, edits, reply });
+      // The judge sees what the model saw, transcript included.
+      const request = c.transcript ? withTranscript(c.request || DEFAULT_TRANSCRIPT_REQUEST, c.transcript) : c.request;
+      const verdict = error ? null : await judge({ request, before, after, edits, reply });
 
       results.push({
         id: c.id,
-        request: c.request,
+        request: c.request || DEFAULT_TRANSCRIPT_REQUEST,
         seconds: Math.round((Date.now() - started) / 100) / 10,
         steps: messages.filter((m) => m.role === 'assistant').length,
         edits,
