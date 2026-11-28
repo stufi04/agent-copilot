@@ -1,4 +1,5 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
+import type { Change } from '../model/diff';
 import { depths, spanningTree, type SpanningTree } from '../model/graph';
 import type { AgentDraft, Id, Selection } from '../model/types';
 
@@ -36,6 +37,11 @@ export type AgentNodeData = {
   drop: DropState;
   /** The conversation is in this node right now, during a call. */
   active: boolean;
+  /** Drawn in the copilot's before/after review: no [+], and marked if it changed. */
+  readOnly?: boolean;
+  diff?: Change;
+  /** What changed, shown on hover. */
+  diffNote?: string;
 };
 export type EdgePillData = {
   label: string;
@@ -43,6 +49,11 @@ export type EdgePillData = {
   selected: boolean;
   hasError: boolean;
   drop: DropState;
+  /** Drawn in the copilot's before/after review: no [+], and marked if it changed. */
+  readOnly?: boolean;
+  diff?: Change;
+  /** What changed, shown on hover. */
+  diffNote?: string;
 };
 export type AgentFlowNode = Node<AgentNodeData, 'agentNode'>;
 export type EdgePillNode = Node<EdgePillData, 'edgePill'>;

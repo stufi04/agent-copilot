@@ -35,12 +35,16 @@ export type ChatMessage =
    * The editor's own check after the copilot finished: its changes left the agent with
    * errors, so it's asked to fix them. Sent to the model as a user message.
    */
-  | { role: 'check'; content: string; problems: string[] };
+  | { role: 'check'; content: string; problems: string[] }
+  /** The user accepted or rejected the copilot's proposed changes. Sent to the model as a user message. */
+  | { role: 'review'; accepted: boolean; content: string };
 
 export interface ChatRequest {
   messages: ChatMessage[];
   /** The agent on screen, for the model to see (model/describe.ts). */
   agent: unknown;
+  /** Whether the user reviews the copilot's changes before they apply (rather than auto-accepting them). */
+  review?: boolean;
 }
 
 /**
@@ -59,7 +63,7 @@ export const CHAT_URL = `${BACKEND_URL}/api/copilot/chat`;
 export function toWire(messages: ChatMessage[]) {
   return messages.map((m) => {
     if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
-    if (m.role === 'check') return { role: 'user', content: m.content };
+    if (m.role === 'check' || m.role === 'review') return { role: 'user', content: m.content };
     if (m.role === 'user' && m.transcript) return { role: 'user', content: withTranscript(m.content, m.transcript) };
     if (m.role === 'assistant' && m.toolCalls?.length)
       return {
@@ -71,13 +75,13 @@ export function toWire(messages: ChatMessage[]) {
   });
 }
 
-export const streamChat: ChatStream = async ({ messages, agent }, onDelta, signal) => {
+export const streamChat: ChatStream = async ({ messages, agent, review }, onDelta, signal) => {
   let response: Response;
   try {
     response = await fetch(CHAT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: toWire(messages), agent }),
+      body: JSON.stringify({ messages: toWire(messages), agent, review_changes: review ?? false }),
       signal,
     });
   } catch (e) {

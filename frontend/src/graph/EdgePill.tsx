@@ -13,12 +13,14 @@ export const EdgePill = memo(function EdgePill({ id, data }: NodeProps<EdgePillN
     data.hasError && 'has-error',
     data.dangling && 'is-dangling',
     data.drop && `drop-${data.drop}`,
+    data.readOnly && 'is-readonly',
+    data.diff && `diff-${data.diff}`,
   ]
     .filter(Boolean)
     .join(' ');
 
   return (
-    <div className={classes}>
+    <div className={classes} title={data.diffNote}>
       <Handle type="target" position={Position.Top} isConnectable={false} className="hidden-handle" />
       <span className="edge-pill__fn">ƒ</span>
       <span className="edge-pill__label" title={data.label}>
@@ -27,7 +29,7 @@ export const EdgePill = memo(function EdgePill({ id, data }: NodeProps<EdgePillN
       <Handle type="source" position={Position.Bottom} isConnectable={false} className="hidden-handle" />
       <Handle id="link" type="source" position={Position.Right} isConnectable={false} className="hidden-handle" />
       {/* An edge has exactly one target, so [+] only exists while it's dangling. */}
-      {data.dangling && (
+      {data.dangling && !data.readOnly && (
         <PlusButton
           label="Add the target node"
           onClick={() => addNodeFromEdge(id)}

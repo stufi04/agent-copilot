@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import copilot
-from copilot.chat import SYSTEM_PROMPT, TOOLS, get_client
+from copilot.chat import REVIEW_NOTE, SYSTEM_PROMPT, TOOLS, get_client
 
 
 def chunk(text=None, tool_calls=None):
@@ -186,6 +186,19 @@ def test_the_agent_on_screen_is_given_to_the_model_after_the_instructions(make_c
     assert agent["content"].startswith("The agent in the editor now:\n")
     assert json.loads(agent["content"].split("\n", 1)[1]) == AGENT
     assert user == {"role": "user", "content": "Hi"}
+
+
+def test_when_the_user_reviews_changes_the_model_is_told_after_the_instructions(make_client):
+    fake = FakeOpenAI(FakeStream([chunk("ok")]))
+    client = make_client(fake)
+    body = {"messages": [{"role": "user", "content": "Hi"}], "agent": AGENT}
+    client.post("/api/copilot/chat", json={**body, "review_changes": True})
+    client.post("/api/copilot/chat", json=body)
+
+    reviewed, auto = fake.requests[0]["messages"], fake.requests[1]["messages"]
+    assert reviewed[:2] == [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "system", "content": REVIEW_NOTE}]
+    assert reviewed[2]["content"].startswith("The agent in the editor now:\n")
+    assert REVIEW_NOTE not in [m["content"] for m in auto]
 
 
 def test_tool_calls_streamed_in_pieces_are_sent_whole_after_the_text(make_client):
