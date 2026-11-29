@@ -93,7 +93,7 @@ def test_sends_the_system_prompt_and_the_whole_conversation(make_client, monkeyp
     make_client(fake).post("/api/copilot/chat", json={"messages": conversation})
 
     [request] = fake.requests
-    assert request["model"] == "gpt-4o"
+    assert request["model"] == "gpt-4.1"
     assert request["stream"] is True
     assert request["tools"] == TOOLS
     assert request["messages"] == [{"role": "system", "content": SYSTEM_PROMPT}, *conversation]

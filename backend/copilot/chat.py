@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api/copilot")
 
-DEFAULT_MODEL = "gpt-4o"
+DEFAULT_MODEL = "gpt-4.1"
 
 # The graph-editing tools, in OpenAI's format. The editor's tests read this file too, to
 # check every tool has an implementation there (frontend/src/model/copilotOps.ts).
@@ -52,7 +52,10 @@ or for a rewrite of most of the agent. When building from scratch, give the agen
 name and persona too.
 - Give each caller intent its own edge, with a description that says when the caller means it. \
 Before adding an edge, check the node's existing edges: if one already covers that intent, \
-say so instead of adding an overlapping one.
+even in other words (e.g. "change my appointment" and an edge for rescheduling), don't add \
+an edge, even when asked to: two edges for one intent leave the agent guessing which to \
+take. Instead reply naming the existing edge, and offer to widen its description to cover \
+the new wording.
 - Use unique snake_case names for nodes and edge functions.
 - Every node must be reachable from the start node, and every branch must end the call (a \
 node with no outgoing edges must have end: true). Tool results list the issues left after \
