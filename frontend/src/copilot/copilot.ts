@@ -45,8 +45,11 @@ export const MIN_HEIGHT = 160;
 export const DEFAULT_HEIGHT = 280;
 /** Most model calls one message may take, so a confused model can't loop forever. */
 export const MAX_STEPS = 10;
-/** What a transcript sent without a message asks for. */
-export const DEFAULT_TRANSCRIPT_REQUEST = 'Build an agent from this call transcript.';
+/** What a transcript sent without a message asks for: build an agent, or audit the one there is. */
+export const BUILD_FROM_TRANSCRIPT = 'Build an agent from this call transcript.';
+export const ANALYSE_TRANSCRIPT = 'Analyse this call against the agent: what went wrong, and how would you fix it?';
+/** A new agent is one node and nothing else, so an agent with no edges has nothing to audit yet. */
+const transcriptRequest = (d: AgentDraft) => (Object.keys(d.edges).length ? ANALYSE_TRANSCRIPT : BUILD_FROM_TRANSCRIPT);
 
 interface CopilotState {
   messages: ChatMessage[];
@@ -70,7 +73,7 @@ interface CopilotState {
   /** Why the last accept didn't go through, if it didn't. */
   reviewError: string | null;
 
-  /** Send a message, optionally with a call transcript to build the agent from. */
+  /** Send a message, optionally with a call transcript to build the agent from or analyse. */
   send(text: string, transcript?: Transcript): Promise<void>;
   /** Stop the reply being written; what has arrived (and any edits made) stays. */
   stop(): void;
@@ -196,7 +199,7 @@ export const useCopilot = create<CopilotState>()(
       reviewError: null,
 
       send: async (text, transcript) => {
-        const content = text.trim() || (transcript ? DEFAULT_TRANSCRIPT_REQUEST : '');
+        const content = text.trim() || (transcript ? transcriptRequest(working()) : '');
         if (!content || get().status === 'streaming') return;
 
         const mine = new AbortController();

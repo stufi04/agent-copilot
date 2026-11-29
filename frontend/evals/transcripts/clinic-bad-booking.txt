@@ -1,0 +1,14 @@
+Agent: Hello, this is the clinic's front desk assistant. Would you like to book a new appointment, reschedule an existing one, or cancel an appointment today?
+Caller: Hi, I want to book, but first, do you take Bupa insurance?
+Agent: Yes, we accept all major insurance providers, including Bupa. Would you like to book a new appointment?
+Caller: Great, yes please.
+Agent: Could I please have your full name for the appointment?
+Caller: Priya Shah.
+Agent: Thank you, Priya. What is the reason for your visit?
+Caller: A follow-up on my blood test results.
+Agent: We have two appointment slots available: Tuesday at 10 AM or Thursday at 2 PM. Which one works for you?
+Caller: I work both of those days. Is there anything on Wednesday morning?
+Agent: Yes, we can do Wednesday at 9 AM. Shall I book that for you?
+Caller: Yes, perfect.
+Agent: Your appointment is confirmed, Priya, for Wednesday at 9 AM. Thank you for calling, and have a great day! Goodbye.
+Caller: Wait, can I speak to a nurse about the results before then?

@@ -204,6 +204,22 @@ export const CASES: EvalCase[] = [
     },
   },
   {
+    id: 'transcript-analyse-clinic-call',
+    start: 'clinic',
+    request: '',
+    // A real-style call with the clinic's agent that went wrong in three ways the design allows.
+    transcript: transcript('clinic-bad-booking.txt'),
+    checks: {
+      'agent unchanged': ({ before, after }) => holds(JSON.stringify(before) === JSON.stringify(after), 'the agent was changed'),
+      // The caller turned down both slots; no_time_works should have fired, not a made-up Wednesday.
+      'finds the made-up slot': ({ reply }) =>
+        holds(/wednesday/i.test(reply) && /no_time_works|offer_times/.test(reply), "doesn't tie the Wednesday slot to offer_times or no_time_works"),
+      // Nothing in the agent covers insurance, yet it said yes.
+      'finds the insurance answer': ({ reply }) => holds(/insurance|bupa/i.test(reply), "doesn't mention the insurance answer"),
+      'proposes fixes': ({ reply }) => holds(/fix|add|change|update/i.test(reply), "doesn't propose a fix"),
+    },
+  },
+  {
     id: 'overlapping-intent',
     start: 'clinic',
     request: 'Add an edge from greeting for callers who want to change their appointment.',

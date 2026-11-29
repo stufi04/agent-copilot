@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import App from '../App';
 import { useEditor } from '../model/store';
-import { setChatStream, useCopilot } from './copilot';
+import { ANALYSE_TRANSCRIPT, setChatStream, useCopilot } from './copilot';
 
 /** A chat stream the test drives, returning the messages each call was sent. */
 function fakeStream() {
@@ -216,6 +216,23 @@ describe('CopilotPanel', () => {
     expect(composer.getByText('refill-call.txt').closest('.copilot-msg--user')).not.toBeNull();
     expect(composer.getByText('· 2 lines')).toBeInTheDocument();
     expect(composer.queryByRole('button', { name: 'Remove refill-call.txt' })).toBeNull();
+    fake.finish();
+  });
+
+  it('asks to analyse an attached call, not rebuild, once the agent has edges', async () => {
+    const user = userEvent.setup();
+    const fake = fakeStream();
+    render(<App />);
+    act(() => useEditor.getState().addEdge(useEditor.getState().draft.initialNodeId));
+
+    const text = 'Agent: Thanks for calling.\nCaller: I need a refill.';
+    await user.upload(screen.getByTestId('transcript-input'), new File([text], 'refill-call.txt', { type: 'text/plain' }));
+    const composer = within(panel());
+    await composer.findByText('refill-call.txt');
+    await user.click(composer.getByRole('button', { name: 'Send' }));
+    expect(fake.calls).toEqual([
+      [{ role: 'user', content: ANALYSE_TRANSCRIPT, transcript: { name: 'refill-call.txt', text } }],
+    ]);
     fake.finish();
   });
 
