@@ -149,6 +149,19 @@ describe('copilot store', () => {
       height: 400,
     });
   });
+
+  it('keeps the files attached in a conversation saved before they were called attachments', async () => {
+    const file = { name: 'call.txt', text: 'Agent: Hi' };
+    localStorage.setItem(
+      'agent-composer:copilot',
+      JSON.stringify({ version: 1, state: { messages: [{ role: 'user', content: 'Build it.', transcript: file }, { role: 'assistant', content: 'Done.' }] } }),
+    );
+    await useCopilot.persist.rehydrate();
+    expect(state().messages).toEqual([
+      { role: 'user', content: 'Build it.', attachment: file },
+      { role: 'assistant', content: 'Done.' },
+    ]);
+  });
 });
 
 describe('streamChat (the HTTP side)', () => {

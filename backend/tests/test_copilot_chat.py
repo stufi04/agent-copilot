@@ -134,9 +134,9 @@ def test_rejects_bad_conversations_without_calling_openai(make_client, body):
     assert fake.requests == []
 
 
-def test_a_message_with_a_call_transcript_attached_fits(make_client):
+def test_a_message_with_a_file_attached_fits(make_client):
     fake = FakeOpenAI(FakeStream([chunk("ok")]))
-    content = "Build an agent from this call transcript.\n\n<transcript>\n" + "Caller: hi\n" * 7_000 + "</transcript>"
+    content = "Build an agent from this file.\n\n<attachment>\n" + "Caller: hi\n" * 7_000 + "</attachment>"
     r = make_client(fake).post("/api/copilot/chat", json={"messages": [{"role": "user", "content": content}]})
     assert r.status_code == 200
     assert fake.requests[0]["messages"][-1] == {"role": "user", "content": content}

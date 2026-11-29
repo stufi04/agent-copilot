@@ -1,6 +1,6 @@
 import { BACKEND_URL } from '../backend';
 import type { SimulationResult } from './simulations';
-import { withTranscript, type Transcript } from './transcript';
+import { withAttachment, type Attachment } from './attachment';
 
 // Talks to the backend's copilot endpoint (backend/copilot/chat.py). The backend holds the
 // OpenAI key and streams one step of the reply back as NDJSON: one JSON event per line,
@@ -17,8 +17,8 @@ export interface ToolCall {
 }
 
 export type ChatMessage =
-  /** `transcript`: a call transcript the user attached, sent along with their words. */
-  | { role: 'user'; content: string; transcript?: Transcript }
+  /** `attachment`: a file the user attached (a call transcript, or guidelines), sent along with their words. */
+  | { role: 'user'; content: string; attachment?: Attachment }
   | { role: 'assistant'; content: string; toolCalls?: ToolCall[] }
   | {
       role: 'tool';
@@ -64,7 +64,7 @@ export function toWire(messages: ChatMessage[]) {
   return messages.map((m) => {
     if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
     if (m.role === 'check' || m.role === 'review') return { role: 'user', content: m.content };
-    if (m.role === 'user' && m.transcript) return { role: 'user', content: withTranscript(m.content, m.transcript) };
+    if (m.role === 'user' && m.attachment) return { role: 'user', content: withAttachment(m.content, m.attachment) };
     if (m.role === 'assistant' && m.toolCalls?.length)
       return {
         role: 'assistant',
