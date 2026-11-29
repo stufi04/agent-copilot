@@ -1,40 +1,41 @@
-// Reading a call transcript the user attaches in the copilot chat, so the copilot can
-// build an agent from it. Accepts plain text ("Agent: ... / Caller: ..."), JSON lists of
-// turns ([{role, content}], or {messages: [...]}, with speaker/text spellings too), and
-// WebVTT/SRT captions (timestamps and cue numbers are dropped).
+// Reading a file the user attaches in the copilot chat: a call transcript, or a client's
+// guidelines for the agent (an SOP, a script, policies, notes). The copilot works out which
+// it is. Any text file is sent as it is; transcripts in other shapes are tidied first: JSON
+// lists of turns ([{role, content}], or {messages: [...]}, with speaker/text spellings too)
+// become "Speaker: text" lines, and WebVTT/SRT captions lose their timestamps and cue numbers.
 
-export interface Transcript {
+export interface Attachment {
   name: string;
   text: string;
 }
 
-/** Longest transcript we send: about 20k tokens, re-sent with every step of a reply. */
-export const MAX_TRANSCRIPT_CHARS = 80_000;
-export const TRANSCRIPT_ACCEPT = '.txt,.md,.json,.vtt,.srt,text/plain,application/json';
+/** Longest file we send: about 20k tokens, re-sent with every step of a reply. */
+export const MAX_ATTACHMENT_CHARS = 80_000;
+export const ATTACHMENT_ACCEPT = '.txt,.md,.json,.vtt,.srt,text/plain,text/markdown,application/json';
 
-export type ReadResult = { ok: true; transcript: Transcript } | { ok: false; error: string };
+export type ReadResult = { ok: true; attachment: Attachment } | { ok: false; error: string };
 
-export async function readTranscript(file: File): Promise<ReadResult> {
-  if (file.size > MAX_TRANSCRIPT_CHARS * 4) return { ok: false, error: tooLong(file.name) };
+export async function readAttachment(file: File): Promise<ReadResult> {
+  if (file.size > MAX_ATTACHMENT_CHARS * 4) return { ok: false, error: tooLong(file.name) };
   let raw: string;
   try {
     raw = await file.text();
   } catch {
     return { ok: false, error: `Couldn't read "${file.name}".` };
   }
-  return parseTranscript(file.name, raw);
+  return parseAttachment(file.name, raw);
 }
 
-export function parseTranscript(name: string, raw: string): ReadResult {
-  if (raw.slice(0, 2000).includes('\0')) return { ok: false, error: `"${name}" isn't a text file. Attach a .txt, .json, .vtt or .srt transcript.` };
+export function parseAttachment(name: string, raw: string): ReadResult {
+  if (raw.slice(0, 2000).includes('\0')) return { ok: false, error: `"${name}" isn't a text file. Attach a text file: .txt, .md, .json, .vtt or .srt.` };
   const text = (fromJson(raw) ?? fromCaptions(raw) ?? raw).replace(/\r\n?/g, '\n').trim();
   if (!text) return { ok: false, error: `"${name}" is empty.` };
-  if (text.length > MAX_TRANSCRIPT_CHARS) return { ok: false, error: tooLong(name) };
-  return { ok: true, transcript: { name, text } };
+  if (text.length > MAX_ATTACHMENT_CHARS) return { ok: false, error: tooLong(name) };
+  return { ok: true, attachment: { name, text } };
 }
 
 const tooLong = (name: string) =>
-  `"${name}" is too long for the copilot (over ${MAX_TRANSCRIPT_CHARS.toLocaleString('en-US')} characters). Attach one call, or trim it.`;
+  `"${name}" is too long for the copilot (over ${MAX_ATTACHMENT_CHARS.toLocaleString('en-US')} characters). Attach one call or document, or trim it.`;
 
 /** Turns in JSON, as "Speaker: text" lines; null if it isn't a JSON transcript. */
 function fromJson(raw: string): string | null {
@@ -80,9 +81,9 @@ function fromCaptions(raw: string): string | null {
     .join('\n');
 }
 
-/** How a transcript is sent to the model: marked off from the user's own words, as data. */
-export function withTranscript(content: string, t: Transcript): string {
-  // A closing tag inside the transcript can't end it early.
-  const text = t.text.replace(/<\/(transcript)/gi, '</ $1');
-  return `${content}\n\n<transcript file="${t.name.replace(/"/g, "'")}">\n${text}\n</transcript>`;
+/** How an attachment is sent to the model: marked off from the user's own words, as data. */
+export function withAttachment(content: string, a: Attachment): string {
+  // A closing tag inside the file can't end it early.
+  const text = a.text.replace(/<\/(attachment)/gi, '</ $1');
+  return `${content}\n\n<attachment file="${a.name.replace(/"/g, "'")}">\n${text}\n</attachment>`;
 }

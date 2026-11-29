@@ -4,7 +4,7 @@ import { useEditor } from '../model/store';
 import { errorsIn, MIN_HEIGHT, useCopilot } from './copilot';
 import { Markdown } from './Markdown';
 import { outcome, type SimulationResult } from './simulations';
-import { readTranscript, TRANSCRIPT_ACCEPT, type Transcript } from './transcript';
+import { readAttachment, ATTACHMENT_ACCEPT, type Attachment } from './attachment';
 
 /** The copilot chat, docked along the bottom of the editor. Collapses to its header bar. */
 export function CopilotPanel() {
@@ -21,7 +21,7 @@ export function CopilotPanel() {
     return leftProblems.filter((p) => now.has(p));
   }, [leftProblems, agent]);
   const [draft, setDraft] = useState('');
-  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -43,27 +43,27 @@ export function CopilotPanel() {
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   }, [draft, open]);
 
-  const canSend = !!draft.trim() || !!transcript;
+  const canSend = !!draft.trim() || !!attachment;
   const submit = () => {
     if (streaming || !canSend) return;
     stickToBottom.current = true;
-    void send(draft, transcript ?? undefined);
+    void send(draft, attachment ?? undefined);
     setDraft('');
-    setTranscript(null);
+    setAttachment(null);
     setFileError(null);
   };
 
   const attach = async (file: File | undefined) => {
     if (!file) return;
-    const r = await readTranscript(file);
+    const r = await readAttachment(file);
     if (r.ok) {
-      setTranscript(r.transcript);
+      setAttachment(r.attachment);
       setFileError(null);
       input.current?.focus();
     } else setFileError(r.error);
   };
 
-  // Drop a transcript file anywhere on the open panel.
+  // Drop a file anywhere on the open panel.
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
   const dropProps = {
     onDragOver: (e: DragEvent) => {
@@ -147,7 +147,7 @@ export function CopilotPanel() {
           onClick={() => {
             clear();
             setDraft('');
-            setTranscript(null);
+            setAttachment(null);
             setFileError(null);
             input.current?.focus();
           }}
@@ -171,8 +171,8 @@ export function CopilotPanel() {
               <p className="copilot__empty muted">
                 Ask the copilot about your agent, or ask it to change it: "add a branch for callers who want to cancel",
                 "rename collect_details", "build me a pharmacy refill agent". You'll see the graph change, and one undo
-                takes back everything it did in a reply. Or attach a transcript of a real call (📎, or drop the file
-                here) and it builds an agent from it.
+                takes back everything it did in a reply. Or attach a file (📎, or drop it here): a client's
+                guidelines or a real call's transcript, to build an agent from or to check this one against.
               </p>
             )}
             {messages.map((m, i) => {
@@ -207,7 +207,7 @@ export function CopilotPanel() {
               return (
                 <div key={i} className={`copilot-msg copilot-msg--${m.role}`}>
                   {m.role === 'assistant' ? <Markdown text={m.content} /> : m.content}
-                  {m.role === 'user' && m.transcript && <TranscriptChip transcript={m.transcript} />}
+                  {m.role === 'user' && m.attachment && <AttachmentChip attachment={m.attachment} />}
                 </div>
               );
             })}
@@ -244,9 +244,9 @@ export function CopilotPanel() {
             )}
           </div>
 
-          {(transcript || fileError) && (
+          {(attachment || fileError) && (
             <div className="copilot__attachment">
-              {transcript && <TranscriptChip transcript={transcript} onRemove={() => setTranscript(null)} />}
+              {attachment && <AttachmentChip attachment={attachment} onRemove={() => setAttachment(null)} />}
               {fileError && (
                 <span className="copilot__file-error" role="alert">
                   {fileError}
@@ -264,9 +264,9 @@ export function CopilotPanel() {
             <input
               ref={fileInput}
               type="file"
-              accept={TRANSCRIPT_ACCEPT}
+              accept={ATTACHMENT_ACCEPT}
               hidden
-              data-testid="transcript-input"
+              data-testid="attachment-input"
               onChange={(e) => {
                 void attach(e.target.files?.[0]);
                 e.target.value = ''; // so the same file can be attached again
@@ -275,8 +275,8 @@ export function CopilotPanel() {
             <button
               type="button"
               className="btn btn--ghost copilot__attach"
-              aria-label="Attach a call transcript"
-              title="Attach a call transcript (.txt, .json, .vtt, .srt)"
+              aria-label="Attach a file"
+              title="Attach a call transcript or the client's guidelines (.txt, .md, .json, .vtt, .srt)"
               disabled={streaming}
               onClick={() => fileInput.current?.click()}
             >
@@ -288,8 +288,8 @@ export function CopilotPanel() {
               value={draft}
               aria-label="Message the copilot"
               placeholder={
-                transcript
-                  ? 'Say what to build from the transcript, or just send (Enter)'
+                attachment
+                  ? 'Say what to do with the file, or just send (Enter)'
                   : 'Ask the copilot… (Enter to send, Shift+Enter for a new line)'
               }
               onChange={(e) => setDraft(e.target.value)}
@@ -311,15 +311,15 @@ export function CopilotPanel() {
   );
 }
 
-function TranscriptChip({ transcript, onRemove }: { transcript: Transcript; onRemove?: () => void }) {
-  const lines = transcript.text.split('\n').length;
+function AttachmentChip({ attachment, onRemove }: { attachment: Attachment; onRemove?: () => void }) {
+  const lines = attachment.text.split('\n').length;
   return (
-    <span className="copilot-file" title={transcript.name}>
+    <span className="copilot-file" title={attachment.name}>
       <span aria-hidden="true">📄</span>
-      <span className="copilot-file__name">{transcript.name}</span>
+      <span className="copilot-file__name">{attachment.name}</span>
       <span className="muted">· {plural(lines, 'line')}</span>
       {onRemove && (
-        <button type="button" className="copilot-file__remove" aria-label={`Remove ${transcript.name}`} onClick={onRemove}>
+        <button type="button" className="copilot-file__remove" aria-label={`Remove ${attachment.name}`} onClick={onRemove}>
           ×
         </button>
       )}

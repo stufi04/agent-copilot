@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeConnection } from '../test/fakeCall';
 import { useCall } from './call';
-import { parseTranscript } from '../copilot/transcript';
+import { parseAttachment } from '../copilot/attachment';
 import { addBotSpeech, addUserSpeech, formatTranscript, transcriptFileName, type Line } from './transcript';
 
 describe('transcript', () => {
@@ -44,7 +44,7 @@ describe('transcript', () => {
     const text = formatTranscript(lines);
     expect(text).toBe('Agent: Hello! How can I help?\nCaller: Book a visit please\nAgent: Sure.');
     // The copilot reads the exported file back as it is.
-    expect(parseTranscript('call.txt', text + '\n')).toEqual({ ok: true, transcript: { name: 'call.txt', text } });
+    expect(parseAttachment('call.txt', text + '\n')).toEqual({ ok: true, attachment: { name: 'call.txt', text } });
   });
 
   it('names the file after the agent and when the call started', () => {

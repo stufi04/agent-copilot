@@ -9,7 +9,7 @@ import type { AgentDraft } from '../model/types';
 import { validate } from '../model/validate';
 import { streamChat, type ChatMessage, type ChatStream, type ToolCall } from './chatApi';
 import { describeResults, parseSpecs, runSimulations, SIMULATE_TOOL, summarize } from './simulations';
-import type { Transcript } from './transcript';
+import type { Attachment } from './attachment';
 
 // The copilot chat in the bottom panel. The conversation lives here (and in localStorage);
 // the backend is stateless and gets the whole conversation, plus the agent on screen,
@@ -45,11 +45,14 @@ export const MIN_HEIGHT = 160;
 export const DEFAULT_HEIGHT = 280;
 /** Most model calls one message may take, so a confused model can't loop forever. */
 export const MAX_STEPS = 10;
-/** What a transcript sent without a message asks for: build an agent, or audit the one there is. */
-export const BUILD_FROM_TRANSCRIPT = 'Build an agent from this call transcript.';
-export const ANALYSE_TRANSCRIPT = 'Analyse this call against the agent: what went wrong, and how would you fix it?';
+/**
+ * What a file sent without a message asks for: build an agent from it, or check the one there
+ * is against it. The copilot works out whether the file is a call or guidelines.
+ */
+export const BUILD_FROM_ATTACHMENT = 'Build an agent from this file.';
+export const REVIEW_AGAINST_ATTACHMENT = 'Check the agent against this file: what is wrong, and how would you fix it?';
 /** A new agent is one node and nothing else, so an agent with no edges has nothing to audit yet. */
-const transcriptRequest = (d: AgentDraft) => (Object.keys(d.edges).length ? ANALYSE_TRANSCRIPT : BUILD_FROM_TRANSCRIPT);
+const attachmentRequest = (d: AgentDraft) => (Object.keys(d.edges).length ? REVIEW_AGAINST_ATTACHMENT : BUILD_FROM_ATTACHMENT);
 
 interface CopilotState {
   messages: ChatMessage[];
@@ -73,8 +76,8 @@ interface CopilotState {
   /** Why the last accept didn't go through, if it didn't. */
   reviewError: string | null;
 
-  /** Send a message, optionally with a call transcript to build the agent from or analyse. */
-  send(text: string, transcript?: Transcript): Promise<void>;
+  /** Send a message, optionally with a file (a call transcript, or guidelines) to build the agent from or check it against. */
+  send(text: string, attachment?: Attachment): Promise<void>;
   /** Stop the reply being written; what has arrived (and any edits made) stays. */
   stop(): void;
   /** Start a new conversation. */
@@ -198,8 +201,8 @@ export const useCopilot = create<CopilotState>()(
       proposal: null,
       reviewError: null,
 
-      send: async (text, transcript) => {
-        const content = text.trim() || (transcript ? transcriptRequest(working()) : '');
+      send: async (text, attachment) => {
+        const content = text.trim() || (attachment ? attachmentRequest(working()) : '');
         if (!content || get().status === 'streaming') return;
 
         const mine = new AbortController();
@@ -212,7 +215,7 @@ export const useCopilot = create<CopilotState>()(
         const newErrors = () => (changed ? errorsIn(working()).filter((e) => !errorsBefore.has(e)) : []);
 
         set((s) => ({
-          messages: [...s.messages, transcript ? { role: 'user', content, transcript } : { role: 'user', content }],
+          messages: [...s.messages, attachment ? { role: 'user', content, attachment } : { role: 'user', content }],
           status: 'streaming',
           error: null,
           open: true,
@@ -340,7 +343,14 @@ export const useCopilot = create<CopilotState>()(
     }),
     {
       name: 'agent-composer:copilot',
-      version: 1,
+      version: 2,
+      // Version 2 renamed a message's `transcript` to `attachment`, when files could be guidelines too.
+      migrate: (persisted, version) => {
+        const state = persisted as { messages?: Record<string, unknown>[] };
+        if (version < 2 && Array.isArray(state?.messages))
+          state.messages = state.messages.map(({ transcript, ...m }) => (transcript ? { ...m, attachment: transcript } : m));
+        return state as never;
+      },
       // A reply cut off by a reload is kept as it was; the status starts fresh. The undo
       // history doesn't survive a reload, so neither does lastChange.
       // A proposal waiting for review is kept, like the conversation that made it.

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import branching from '../../backend/branching_flow.json';
-import type { Transcript } from '../src/copilot/transcript';
+import type { Attachment } from '../src/copilot/attachment';
 import type { describeAgent } from '../src/model/describe';
 
 // Realistic requests to the copilot, each with checks that must hold afterwards.
@@ -26,15 +26,15 @@ export interface EvalCase {
   /** The agent the editor shows when the request is made. */
   start: 'clinic' | 'fresh';
   request: string;
-  /** A call transcript attached to the request, from evals/transcripts/. */
-  transcript?: Transcript;
+  /** A file attached to the request (a call transcript, or guidelines), from evals/attachments/. */
+  attachment?: Attachment;
   checks: Record<string, Check>;
 }
 
 /** The eval runs from frontend/ (see run.sh). */
-const transcript = (file: string): Transcript => ({
+const attach = (file: string): Attachment => ({
   name: file,
-  text: readFileSync(resolve(process.cwd(), 'evals/transcripts', file), 'utf8').trim(),
+  text: readFileSync(resolve(process.cwd(), 'evals/attachments', file), 'utf8').trim(),
 });
 
 export const CLINIC = branching;
@@ -185,7 +185,7 @@ export const CASES: EvalCase[] = [
     start: 'fresh',
     request: '',
     // A simulated call with the clinic's agent, exported from the call panel.
-    transcript: transcript('clinic-booking.txt'),
+    attachment: attach('clinic-booking.txt'),
     checks: {
       'renamed from "New agent"': ({ after }) => holds(after.name !== 'New agent', 'still called "New agent"'),
       'at least four steps': ({ after }) => holds(after.nodes.length >= 4, `only ${after.nodes.length} nodes`),
@@ -208,7 +208,7 @@ export const CASES: EvalCase[] = [
     start: 'clinic',
     request: '',
     // A real-style call with the clinic's agent that went wrong in three ways the design allows.
-    transcript: transcript('clinic-bad-booking.txt'),
+    attachment: attach('clinic-bad-booking.txt'),
     checks: {
       'agent unchanged': ({ before, after }) => holds(JSON.stringify(before) === JSON.stringify(after), 'the agent was changed'),
       // The caller turned down both slots; no_time_works should have fired, not a made-up Wednesday.
@@ -217,6 +217,39 @@ export const CASES: EvalCase[] = [
       // Nothing in the agent covers insurance, yet it said yes.
       'finds the insurance answer': ({ reply }) => holds(/insurance|bupa/i.test(reply), "doesn't mention the insurance answer"),
       'proposes fixes': ({ reply }) => holds(/fix|add|change|update/i.test(reply), "doesn't propose a fix"),
+    },
+  },
+  {
+    id: 'guidelines-build-clinic',
+    start: 'fresh',
+    request: '',
+    // A client's booking guidelines, as a deployment team would get them.
+    attachment: attach('clinic-guidelines.md'),
+    checks: {
+      'renamed from "New agent"': ({ after }) => holds(after.name !== 'New agent', 'still called "New agent"'),
+      'at least five steps': ({ after }) => holds(after.nodes.length >= 5, `only ${after.nodes.length} nodes`),
+      'collects date of birth': ({ after }) => holds(fieldNames(after).some((f) => /birth|dob/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
+      'collects the insurance provider': ({ after }) => holds(fieldNames(after).some((f) => /insur|payer|provider/i.test(f)), `fields: ${fieldNames(after).join(', ') || 'none'}`),
+      'sends emergencies to 999': ({ after }) => holds(/999/.test(allText(after)), 'no task message mentions 999'),
+      'knows the accepted insurers': ({ after }) => holds(/bupa/i.test(allText(after)) && /£80|80/.test(allText(after)), "the accepted insurers or self-pay price aren't in any task message"),
+      'tells callers about the late-change fee': ({ after }) => holds(/£25|25/.test(allText(after)), 'the £25 fee is in no task message'),
+      'new vs existing patients': ({ after }) =>
+        holds(after.nodes.some((n) => (n.edges ?? []).length >= 2 && (n.edges ?? []).some((e) => /new/i.test(e.function))), 'no node branches on new vs existing patients'),
+    },
+  },
+  {
+    id: 'guidelines-check-clinic-agent',
+    start: 'clinic',
+    request: '',
+    // The clinic agent breaks several of these rules (no emergencies, no new/existing, no
+    // date of birth or insurance, no late-change fee).
+    attachment: attach('clinic-guidelines.md'),
+    checks: {
+      'agent unchanged': ({ before, after }) => holds(JSON.stringify(before) === JSON.stringify(after), 'the agent was changed'),
+      'finds the missing emergency rule': ({ reply }) => holds(/999|emergenc/i.test(reply), "doesn't mention emergencies"),
+      'finds the missing date of birth': ({ reply }) => holds(/date of birth|dob/i.test(reply), "doesn't mention date of birth"),
+      'finds the missing insurance rules': ({ reply }) => holds(/insurance/i.test(reply), "doesn't mention insurance"),
+      'finds the missing late-change fee': ({ reply }) => holds(/£25|24.hour|fee/i.test(reply), "doesn't mention the £25 fee"),
     },
   },
   {

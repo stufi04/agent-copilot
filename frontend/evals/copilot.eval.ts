@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { BACKEND_URL } from '../src/backend';
 import { setChatStream, useCopilot } from '../src/copilot/copilot';
-import { withTranscript } from '../src/copilot/transcript';
+import { withAttachment } from '../src/copilot/attachment';
 import { describeAgent } from '../src/model/describe';
 import { importAgentData } from '../src/model/import';
 import { useEditor } from '../src/model/store';
@@ -56,7 +56,7 @@ describe('copilot eval', () => {
       startFrom(c.start);
       const before = describeAgent(useEditor.getState().draft);
       const started = Date.now();
-      await useCopilot.getState().send(c.request, c.transcript);
+      await useCopilot.getState().send(c.request, c.attachment);
       const { messages, error } = useCopilot.getState();
       // Changes are proposed for review by default: judge the proposal, as the user would.
       const after = describeAgent(useCopilot.getState().proposal?.after ?? useEditor.getState().draft);
@@ -71,8 +71,8 @@ describe('copilot eval', () => {
 
       const checks: CaseResult['checks'] = {};
       for (const [name, check] of Object.entries({ ...COMMON_CHECKS, ...c.checks })) checks[name] = check(outcome);
-      // The judge sees what the model saw, transcript included.
-      const request = c.transcript ? withTranscript(asked, c.transcript) : c.request;
+      // The judge sees what the model saw, attachment included.
+      const request = c.attachment ? withAttachment(asked, c.attachment) : c.request;
       const verdict = error ? null : await judge({ request, before, after, edits, reply });
 
       results.push({

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import App from '../App';
 import { useEditor } from '../model/store';
-import { ANALYSE_TRANSCRIPT, setChatStream, useCopilot } from './copilot';
+import { BUILD_FROM_ATTACHMENT, REVIEW_AGAINST_ATTACHMENT, setChatStream, useCopilot } from './copilot';
 
 /** A chat stream the test drives, returning the messages each call was sent. */
 function fakeStream() {
@@ -191,13 +191,13 @@ describe('CopilotPanel', () => {
     expect(screen.getByText('Use **stars** please')).toBeInTheDocument();
   });
 
-  it('attaches a transcript, sends it with the message, and shows it on the message', async () => {
+  it('attaches a file, sends it with the message, and shows it on the message', async () => {
     const user = userEvent.setup();
     const fake = fakeStream();
     render(<App />);
 
     const file = new File(['Agent: Thanks for calling.\nCaller: I need a refill.'], 'refill-call.txt', { type: 'text/plain' });
-    await user.upload(screen.getByTestId('transcript-input'), file);
+    await user.upload(screen.getByTestId('attachment-input'), file);
     const composer = within(panel());
     expect(await composer.findByText('refill-call.txt')).toBeInTheDocument();
     expect(composer.getByRole('button', { name: 'Send' })).toBeEnabled(); // no message needed
@@ -207,8 +207,8 @@ describe('CopilotPanel', () => {
       [
         {
           role: 'user',
-          content: 'Build an agent from this call transcript.',
-          transcript: { name: 'refill-call.txt', text: 'Agent: Thanks for calling.\nCaller: I need a refill.' },
+          content: BUILD_FROM_ATTACHMENT,
+          attachment: { name: 'refill-call.txt', text: 'Agent: Thanks for calling.\nCaller: I need a refill.' },
         },
       ],
     ]);
@@ -219,34 +219,34 @@ describe('CopilotPanel', () => {
     fake.finish();
   });
 
-  it('asks to analyse an attached call, not rebuild, once the agent has edges', async () => {
+  it('asks to check the agent against an attached file, not rebuild it, once the agent has edges', async () => {
     const user = userEvent.setup();
     const fake = fakeStream();
     render(<App />);
     act(() => useEditor.getState().addEdge(useEditor.getState().draft.initialNodeId));
 
     const text = 'Agent: Thanks for calling.\nCaller: I need a refill.';
-    await user.upload(screen.getByTestId('transcript-input'), new File([text], 'refill-call.txt', { type: 'text/plain' }));
+    await user.upload(screen.getByTestId('attachment-input'), new File([text], 'refill-call.txt', { type: 'text/plain' }));
     const composer = within(panel());
     await composer.findByText('refill-call.txt');
     await user.click(composer.getByRole('button', { name: 'Send' }));
     expect(fake.calls).toEqual([
-      [{ role: 'user', content: ANALYSE_TRANSCRIPT, transcript: { name: 'refill-call.txt', text } }],
+      [{ role: 'user', content: REVIEW_AGAINST_ATTACHMENT, attachment: { name: 'refill-call.txt', text } }],
     ]);
     fake.finish();
   });
 
-  it("removes an attached transcript, and explains a file it can't use", async () => {
+  it("removes an attached file, and explains a file it can't use", async () => {
     const user = userEvent.setup();
     fakeStream();
     render(<App />);
 
-    await user.upload(screen.getByTestId('transcript-input'), new File(['Agent: Hi'], 'call.txt'));
+    await user.upload(screen.getByTestId('attachment-input'), new File(['Agent: Hi'], 'call.txt'));
     await user.click(await screen.findByRole('button', { name: 'Remove call.txt' }));
     expect(screen.queryByText('call.txt')).toBeNull();
     expect(within(panel()).getByRole('button', { name: 'Send' })).toBeDisabled();
 
-    await user.upload(screen.getByTestId('transcript-input'), new File([' '], 'empty.txt'));
+    await user.upload(screen.getByTestId('attachment-input'), new File([' '], 'empty.txt'));
     expect(await screen.findByRole('alert')).toHaveTextContent('"empty.txt" is empty.');
   });
 
