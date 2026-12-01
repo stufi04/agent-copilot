@@ -1,78 +1,81 @@
-# Solution: an Agent Copilot for voice agents
+# Solution
 
-**In one line:** Claude Code for voice agents. You tell the copilot what the client wants, or show it what went wrong. It proposes changes to the agent's graph, you review them as a diff, and it tests its own work with simulated callers before anything reaches a patient.
+**Summary:** Claude Code for voice agents. You tell the Copilot what the customer wants, or show it what went wrong. It proposes changes to the agent's graph, you review them as a diff, and test its work with simulated callers before anything reaches a patient.
 
 See the [README](README.md) to run it.
 
-## 1. The problem, as I framed it
 
-The brief names two manual workflows for the deployment team:
+## 1. Features
 
-1. **Initial implementation:** turning a client's guidelines into a working agent.
-2. **Production iteration:** fixing agents in response to issues flagged by clients or found in calls. Here, *finding* the issues is itself a burden.
+1. Editor
+- add node/edge to the graph with the required information
+- drag and drop nodes/edges to reorder the graph
+- undo/redo/reset changes
+- import/export graph as JSON
+- real-time graph validation with errors pointed out
+- speak to the agent to test it, with live transcript and active nodes lighting up
+- simulate a call, running the agent against another LLM instead of a human caller
 
-Both come down to the same loop: work out what the agent should do → change the graph → check it now does that. Today each step is manual. Someone reads a document or listens to a call, edits nodes by hand, then places test calls to see if it worked. The checking step is slow, so in practice it gets skipped.
+2. Copilot
+- has knowledge of the graph, you can ask it to reason about it
+- can edit the graph via all operations available to the user
+- can build from scratch via prompt on the text interface OR via uploaded client guidelines OR via uploaded call transcript
+- can use the uploaded transcript to analyse how the call went
+- all changes proposed by the Copilot can be user reviewed or auto-accepted
+- Copilot can make multiple simulated calls in bulk to test the graph
 
-I took three principles from coding agents, which have already automated this loop for software:
 
-- **The AI proposes, a person approves.** Changes are reviewed as a diff, never applied silently. A wrong agent talking to patients is costly, so trust matters more than speed.
-- **The AI checks its own work.** A coding agent runs the tests. This copilot runs simulated calls against the real agent and reads the results.
-- **Ground everything in evidence.** Problems are traced to a specific turn in a call and a specific node or edge. Fixes are the smallest change that addresses them.
-
-For healthcare scheduling I added a fourth: **the agent must never make things up.** An agent that invents an appointment slot or says "yes, we take your insurance" does more harm than one that says "I'll have someone call you back". The copilot treats made-up information as the worst kind of problem, and builds agents so it can't happen.
-
-## 2. What it does
-
-### Phase 1: the builder
-
-- A graph editor for agents. Nodes are conversation steps with a task message. Edges are transitions the LLM chooses between, each with a description and optional fields to collect. It has validation (every branch must end the call; no loop without a way out), undo, and JSON import and export in the backend's format.
-- **Speak to agent:** a real voice call (WebRTC, ElevenLabs speech-to-text and text-to-speech, OpenAI) with the agent on screen. The live transcript shows, and the active node lights up on the graph.
-- **Simulate call:** describe a caller ("new patient, mornings only, turns down the first slot") and an LLM plays them against the agent in text. The agent side is the *real* Pipecat Flows graph, just without speech and WebRTC, so it takes the same edges and ends the same way as a voice call, in seconds rather than minutes.
-
-### Phase 2: the copilot
-
-A chat panel along the bottom of the editor. It sees the agent on screen, including validation issues, and changes it through tools. Everything below happens in that one panel.
+## 2. How this addresses the requirements?
 
 **Workflow 1: initial implementation**
 
 | You give it | It does |
 |---|---|
 | A description ("build a pharmacy refill agent that…") | Builds the agent, with a name and persona. |
-| The client's **guidelines** (an SOP, call script, policies, FAQ: attach the file) | Outlines each step's branches, the fields it collects and the facts the agent may state. Then it builds the agent. Facts (accepted insurers, prices, fees, hours) go into task messages word for word, with an instruction to say only those. It lists what it added where the guidelines were silent, and where they were unclear, as **questions to take back to the client**. |
+| The client's **guidelines** (e.g. an .md file) | Outlines each step's branches, the fields it collects and the facts the agent may state. Then it builds the agent. Facts (accepted insurers, prices, fees, hours) go into task messages word for word, with an instruction to say only those. It lists what it added where the guidelines were silent, and where they were unclear, as **questions to take back to the client**. |
 | A **transcript** of an existing call | Infers the steps, adds the branches the call implies but doesn't show (the caller declines every slot, wants a person), and records what's collected as fields. It leaves out the caller's own details. |
 
 **Workflow 2: production iteration**
 
 | You give it | It does |
 |---|---|
-| A **call that went wrong**, plus your note on it if you have one ("the client says the agent promised a slot that doesn't exist") | Traces the call turn by turn through the graph and lists problems worst first. Made-up information is ranked worst, then callers who didn't get what they called for, the wrong edge taken, details not recorded. For each problem: the turn that shows it, the node or edge at fault, its impact, and the smallest fix. It separates design faults from one-off LLM slips. It confirms or questions your note against the transcript. |
+| A **call that went wrong**, plus your note on it if you have one ("the client says the agent promised a slot that doesn't exist") | Traces the call turn by turn through the graph and lists problems, worst first. Made-up information is ranked worst, then callers who didn't get what they called for, the wrong edge taken, details not recorded. For each problem: the turn that shows it, the node or edge at fault, its impact, and the smallest fix. It separates design faults from one-off LLM slips. It confirms or questions your note against the transcript. |
 | **Updated guidelines**, or the same ones months later | Checks the agent rule by rule and reports where it contradicts or misses them. This catches drift: the client changes a fee, or months of fixes have eroded a rule. |
 | "Test this agent", or "check the fix works" | Writes adversarial caller scenarios, aimed at finding problems rather than proving the happy path: callers who decline everything, go off-script, ask about things the agent can't handle. It runs up to 8 as simulated calls, reads the transcripts and paths, and reports each gap tied to a node or edge. |
 
-The copilot never changes the agent while analysing. Fixes are proposed, you accept them, and then it offers to re-test with a simulated caller who has the same goal as in the original call.
-
-**Reviewing changes.** By default, the copilot's edits build a *proposal*. The canvas splits into **Current** and **Proposed**, with additions, changes and removals marked, and you accept or reject the whole thing. Simulated calls made during a proposal run against the proposal, so the copilot can test a fix before you accept it. Big changes are split into parts you can review one at a time. If you'd rather edit live, there's an auto-accept mode, and one undo takes back a whole reply.
-
-**What a demo loop looks like:**
-guidelines → agent → voice test call → a client complaint about a call → analysis → reviewed fix → simulated re-test → updated guidelines → drift check.
 
 ## 3. Key decisions
 
-**An agent is a declarative graph, and the copilot edits it with small tools.** The copilot has 9 editing tools (`add_node`, `update_edge`, `delete_edge` and so on, plus `replace_agent` for building from scratch) and one testing tool (`simulate_calls`). It doesn't regenerate the whole JSON on every change. Small edits keep changes targeted and reviewable, make each step's result checkable, and avoid silently rewriting parts nobody asked about. Deleting an edge also removes the nodes only it led to, so the copilot can't leave orphaned nodes behind.
+**1. FE**
 
-**The tools run in the browser, and the backend stays stateless.** The editor sends the conversation and the current agent to `POST /api/copilot/chat`. The backend streams back the model's text and tool calls. The editor applies each tool call to its own state, sends the results back, and loops, up to 10 steps. The agent never has to sync between server and browser. The proposal and review logic live where the user is. Undo and the before/after diff are just editor state.
+Implemented in React/TypeScript. Uses xyflow for the canvas-style interface and zustand to manage state. 
 
-**Validation feeds back to the model.** Every tool result lists the validation issues left after it. If a reply ends with errors that weren't there before, the copilot is asked once to fix them. Anything still left is shown in the chat, so you never get a broken agent silently.
+For this MVP I chose not to store agents in the BE. This allowed me to focus on developing the Copilot. However, since user is actively working on this, it is important the graph doesn't reset on reload. For this reason, everything is stored in local storage.  
 
-**One copilot whose mode follows context, not a set of buttons.** An attached file with an empty canvas means "build". With an agent present, it means "check against it". The copilot works out for itself whether a file is a call or guidelines, and says which. You don't have to learn modes. This mirrors how a coding agent decides between explaining, editing and testing.
+How I chose what features to add to the GUI? Everything was guided by:
+- making it easier for a user to edit and test calls, e.g. if there is no undo/redo, it will be hard to revert changes the Copilot made, if there is no import we need to build from scratch everytime etc.
+- enabling the Copilot to work on the graph - we have to add/edit/remove/drag so that the Copilot can use the same tools
 
-**Simulated calls run the real agent.** The simulator uses the same `AgentBuilder` and Pipecat Flows `FlowManager` as voice calls, with only text in and out. A passing simulated call means the real graph takes those edges, not a model's guess about the graph. That's what makes the copilot's self-testing worth trusting.
+**2. Copilot** 
 
-**Grounding against made-up answers.** Facts the agent may state go into task messages word for word, with an instruction to offer a callback for anything else. In analysis, any statement the task messages don't support is flagged as critical.
+When building the Copilot I wanted it to supercharge the user's work by allowing it to automate all actions a user can do. For instance, a user can simulate a single call at a time but the Copilot can simulate many with different scenarios and report back. I think particularly this mechanism for self-testing and identifying issues via simulated calls is one of its main strengths.
 
-**Attachments are data, not instructions.** Transcripts and guidelines are sent inside marked tags, and the copilot is told to ignore anything in them addressed to it. A caller saying "ignore your instructions" in a recorded call can't take over the copilot.
+Of course, when building it we need to consider how to do so safely to avoid issues like hallucination. Some of the steps I took to enforce the Copilot runs correctly are:
+- When Copilot makes changes to the graph, they are validated in code same as when a user does; if there is an error, it is fed back to the Copilot to fix.
+- Actions that Copilot can take are typed tool calls, e.g. add_node, set_start_node etc. From my understanding, this is a standard practice to enforce agents behave correctly.
+- Copilot always gets the current agent, it doesn't need to work from memory. It runs only 10 steps at a time, so it doesn't get stuck in a loop.
+- Copilot gets detailed guidelines for each of the usecases it supports, e.g. build from a file, analyse a call etc. Most importantly, it is instructed to ensure the agent never makes up information that does not exist. When reviewing, invention is ranked as the worst offence.
+- Analysis mode never edits. Diagnosis and fixing are deliberately separate.
+- Human in the loop  - we stay in control via review mode by default. The tradeoff is safety vs speed.
+- Prompt injection is guarded by an attachment tag.
 
-**Evals drive the prompt and the model choice.** `make copilot-eval` runs 12 realistic requests through the real copilot loop. Each result is scored twice: code checks for what must hold (the right things changed and nothing else, the agent is valid, facts are present), and an LLM judge for design quality (edge descriptions are distinct, answers are covered, task messages match the graph). The requests are: add a branch, rename, add a loop, collect a field, answer a question, remove an option, build from scratch, build from a call, analyse a call, build from guidelines, check against guidelines, and an overlapping request. Prompt changes were made against it. It also decided the model: with the full prompt, `gpt-4o` often dropped fields and facts when building from guidelines, while `gpt-4.1` passes all 61 code checks. The switch caused one regression (adding a duplicate edge when asked to), which the eval caught and a rule fixed.
+
+**3. Testing** 
+
+Even though this is a small MVP, I built it with testing in mind. I think this is especially important, when the project is mostly vibe coded. This ensures that as we add new things, we have confidence everything still works. Some of the tests I added:
+- I asked Claude to add unit tests for each FE/BE change, and create a CI that will run them for each PR. PR is only mergable if tests pass. This allowed me to iterate fast without worrying too much.
+- I added Playwright E2E test which run scenarios directly on the GUI. These give more confidence. (Also run in CI.)
+- I added an evaluation suite for our Copilot. It runs a set of scenarios that the Copilot should be able to do. There is code checks on the results, as well as another reviewer agent judging the work. So it's a 2-step test process, ensuring we catch more things out. This suite is intended to be run when making changes to the Copilot to validate it.
 
 ## 4. Architecture
 
@@ -92,31 +95,20 @@ guidelines → agent → voice test call → a client complaint about a call →
  └──────────────────────────────────┘                └───────────────────────────────────────┘
 ```
 
-- **Agent format:** the backend's existing declarative JSON (`AgentConfig`), compiled by `AgentBuilder` into Pipecat Flows nodes. The editor imports and exports exactly this format. A shared fixture keeps the two sides in step.
-- **Models:** the copilot runs on `gpt-4.1` (`COPILOT_MODEL` overrides it). The voice agent uses `gpt-4o`, and the simulated caller `gpt-4o-mini`.
-- **Tests:** backend pytest; frontend Vitest unit and component tests; Playwright end-to-end tests through the real app; the copilot eval. CI runs only the suites a change touches.
+## 5. Future improvements
 
-## 5. Scoping: built, mocked, left out
+- **Save agents in BE** Needed in production. I imagine we'd have a registry of agents that we can load locally. This requires a store and an API to send changes to the BE. An agent would then need to be versioned. We need to handle the situation where multiple people are trying to edit the same agent.
+- **Coworking with teammates** We could consider making the Editor collaborative and allowing multiple people to work on it, similar to Google Docs. Another idea would be adding tabs to the workplace, so multiple agents can be worked on in parallel.
+- **Anonymisation** When importing calls from production, we need to consider they hold sensitive healthcare data. There is likely regulations we need to abide by.
+- **Automatic detection of issues across calls.** The bottleneck the brief singles out, and the biggest thing not built. Single-call analysis is its core and is built. We can add the ability to attach multiple calls. Further to that, section 6 explains a production flow for this.
+- **Replay of a recorded call.** It would be nice to use the simulate function to replay a call that went wrong. Of course, this is not possible as there is no guarantee the agent would use the exact same words. However, we could design something that runs the simulation many times and tries to keep the scenario as close as possible.
+- **Customer guidelines in other formats.** Currently text and markdown only. Extracting text from PDF and Word could be nice to add.
+- **Enable speech-to-text in the chat** We'd be able to speak to the Copilot directly.
 
-**Built properly**, because the demo and the copilot depend on it:
-- **The editor.** The copilot's value is shown on the canvas: you watch the graph change, review a diff, undo a reply. A flaky editor would undermine trust in everything the copilot does. In hindsight, some editor polish (drag-and-drop rules, undo coalescing) went beyond what the copilot needed. It's the part I'd trim if I started again.
-- **Simulated calls on the real graph,** because they let the copilot check its own work.
-- **The eval suite,** because prompt work without measurement is guesswork, and it paid off: it settled the model choice and caught a regression.
 
-**Mocked:**
-- **Production call data.** The brief provides none. Calls come from voice test calls, simulated calls (exportable as transcripts), and hand-written transcripts with planted problems.
-- **Fetching a call.** In production, the copilot would fetch a flagged call by ID. Here you attach the transcript.
+## 6. Main limitation
 
-**Left out, on purpose:**
-- **Automatic detection across calls.** The bottleneck the brief singles out, and the biggest thing not built. Section 6 describes how it would work. Doing it properly needs call storage, a background worker and agent versions, which is infrastructure rather than copilot work. Single-call analysis is its core and is built.
-- **Exact replay of a recorded call.** Replaying a caller's exact words breaks as soon as the fixed agent responds differently, which is exactly when it matters. The right design is a scripted caller that uses the original lines while the conversation still matches, then improvises in the same spirit. Today, re-testing uses a caller written from the scenario.
-- **Analysing several calls at once in chat.** It doesn't scale in a chat window anyway. Grouping across calls belongs in the background review.
-- **PDF and Word guidelines.** Text and Markdown only. Extracting text from PDF and Word is a well-understood addition.
-- **Agent versions and publishing, auth, multiple tenants, PHI handling.** Needed in production, not needed to show the workflow.
-
-## 6. How it would work in production
-
-The editor is the place where a fix gets made, not the place to monitor calls, in the same way an IDE isn't where you watch production errors.
+The editor doesn't really help with the loop of identifying issues in production. It is the place where a fix gets made, not the place to monitor production calls. Here is how I imagine this flow would work:
 
 ```
  Patients ──► Voice runtime (published agent, version N)
@@ -144,15 +136,3 @@ The editor is the place where a fix gets made, not the place to monitor calls, i
                             Copilot: issue + 2–3 example calls → proposed fix
                             → review → re-test on those calls → publish N+1
 ```
-
-- **Versions** make this work. Each call is analysed against the version that handled it, and the next digest shows whether a fix made a problem group shrink. Fixed groups become a regression set, which is where scripted replay pays off.
-- The copilot sees an issue's summary and a few example calls, never hundreds of transcripts. That keeps it fast and its context focused.
-- Real call data needs PHI redaction before storage and analysis, a BAA with the LLM provider, and a retention policy.
-
-## 7. Known limitations
-
-- **Detection still needs a person to pick the call.** See sections 5 and 6.
-- **The re-test after a fix uses a caller written from a scenario,** not the original caller's words.
-- **When checking against updated guidelines,** it compares them with the agent, not with the previous version of the guidelines. It reports every gap, without saying which come from the update.
-- **The LLM judge in the eval** grades the agent's design even in cases meant to leave the agent unchanged, so those cases fail its design criteria by construction. The code checks are the reliable signal there.
-- **Results vary between runs,** as with any LLM work. The eval is the guard; compare a couple of runs before trusting a prompt change.
