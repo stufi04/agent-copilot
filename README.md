@@ -9,6 +9,8 @@ Voice AI for healthcare scheduling. An agent is a **graph of nodes** (Pipecat Fl
 browser mic  ->  ElevenLabs STT  ->  OpenAI LLM  ->  ElevenLabs TTS  ->  browser
 ```
 
+For the approach, the key decisions and what was left out on purpose, see [solution.md](solution.md).
+
 ## Quickstart
 
 Requires **Python 3.11+** with [**uv**](https://docs.astral.sh/uv/getting-started/installation/) (uv will fetch a matching Python for you if needed), and **Node 22+** (`frontend/.nvmrc`). Run from the repo root:
